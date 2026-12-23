@@ -65,7 +65,10 @@ public class C_Mail extends ClientBasePacket {
 		else if ((type == 0x10) || (type == 0x11) || (type == 0x12)) { // 讀取
 			int mailId = readD();
 			MailTable.getInstance();
-			L1Mail mail = MailTable.getMail(mailId);
+			L1Mail mail = getOwnMail(pc, mailId);
+			if (mail == null) {
+				return;
+			}
 			if (mail.getReadStatus() == 0) {
 				MailTable.getInstance().setReadStatus(mailId);
 			}
@@ -124,7 +127,10 @@ public class C_Mail extends ClientBasePacket {
 		}
 		else if (type == 0x21) { // 血盟信紙
 			if (pc.getClanid() > 0) {
-				pc.getInventory().consumeItem(40308, 50);
+				if (!pc.getInventory().consumeItem(40308, 50)) {
+					pc.sendPackets(new S_ServerMessage(L1SystemMessageId.$189));
+					return;
+				}
 			} else {
 				pc.sendPackets(new S_ServerMessage(L1SystemMessageId.$1262));
 				return;
@@ -136,12 +142,23 @@ public class C_Mail extends ClientBasePacket {
 			if (clan != null) {
 				for (String name : clan.getAllMembers()) {
 					L1PcInstance clanPc = L1World.getInstance().getPlayer(name);
+					boolean isOnline = clanPc != null;
+					if (!isOnline) { // 離線中的盟員
+						try {
+							clanPc = CharacterTable.getInstance().restoreCharacter(name);
+						} catch (Exception e) {
+							_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
+						}
+						if (clanPc == null) {
+							continue;
+						}
+					}
 					int size = getMailSizeByPc(clanPc, TYPE_CLAN_MAIL);
 					if (size >= 50) {
 						continue;
 					}
 					MailTable.getInstance().writeMail(TYPE_CLAN_MAIL, name, pc, text, clanPc.getId());
-					if (clanPc != null) { // 在線上
+					if (isOnline) { // 在線上
 						clanPc.sendPackets(new S_Mail(clanPc, TYPE_CLAN_MAIL));
 						clanPc.sendPackets(new S_SkillSound(clanPc.getId(), 1091));
 					}
@@ -149,20 +166,43 @@ public class C_Mail extends ClientBasePacket {
 			}
 		} else if ((type == 0x30) || (type == 0x31) || (type == 0x32)) { // 刪除
 			int mailId = readD();
+			if (getOwnMail(pc, mailId) == null) {
+				return;
+			}
 			MailTable.getInstance().deleteMail(mailId);
 			pc.sendPackets(new S_Mail(mailId, type));
 		} else if (type == 0x60) { // 多選刪除
 			int count = readD();
 			for (int i = 0; i < count; i++) {
 				int mailId = readD();
-				pc.sendPackets(new S_Mail(mailId, (MailTable.getMail(mailId).getType() + 0x30)));
+				L1Mail mail = getOwnMail(pc, mailId);
+				if (mail == null) {
+					continue;
+				}
+				pc.sendPackets(new S_Mail(mailId, (mail.getType() + 0x30)));
 				MailTable.getInstance().deleteMail(mailId);
 			}
 		} else if (type == 0x40) { // 保管箱儲存
 			int mailId = readD();
+			if (getOwnMail(pc, mailId) == null) {
+				return;
+			}
 			MailTable.getInstance().setMailType(mailId, TYPE_MAIL_BOX);
 			pc.sendPackets(new S_Mail(mailId, type));
 		}
+	}
+
+	/**
+	 * @return 信件存在且在自己的信箱內時傳回該信件, 否則為 null
+	 */
+	private L1Mail getOwnMail(L1PcInstance pc, int mailId) {
+		MailTable.getInstance();
+		L1Mail mail = MailTable.getMail(mailId);
+		if ((mail == null) || (mail.getInBoxId() != pc.getId())) {
+			_log.warning("不正常的信件要求: char=" + pc.getName() + " mailId=" + mailId);
+			return null;
+		}
+		return mail;
 	}
 
 	private int getMailSizeByPc(L1PcInstance pc, int type) {

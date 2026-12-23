@@ -124,6 +124,11 @@ public class C_SendLocation extends ClientBasePacket {
 			int locx = 0;
 			int locy = 0;
 			L1PcInstance pc = client.getActiveChar();
+			// 座標都在大陸(地圖 4)的村莊, 只能在安全區域內使用
+			if(pc == null || pc.isDead() || pc.isTeleport() || pc.isParalyzed()
+					|| pc.getMapId() != 4 || !pc.getMap().isSafetyZone(pc.getLocation())){
+				return;
+			}
 			if(mapIndex == 1){ 
 				if(point == 0){ // 亞丁-村莊北邊地區
 					//X34079 Y33136 右下角 X 34090 Y 33150
@@ -158,6 +163,9 @@ public class C_SendLocation extends ClientBasePacket {
 					locx = 33440 + (int)(Math.random() * 11);
 					locy = 32784 + (int)(Math.random() * 11);
 				}
+			}
+			if(locx == 0 || locy == 0){ // 不存在的地點
+				return;
 			}
 			L1Teleport.teleport(pc, locx, locy, pc.getMapId() , pc.getHeading(), true);
 			pc.sendPackets(new S_PacketBox(S_PacketBox.TOWN_TELEPORT, pc));

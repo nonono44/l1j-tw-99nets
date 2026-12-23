@@ -83,6 +83,9 @@ public class C_Result extends ClientBasePacket {
 
 		if ((resultType == 0) && (size != 0) && npcImpl.equalsIgnoreCase("L1Merchant")) { // 買道具
 			L1Shop shop = ShopTable.getInstance().get(npcId);
+			if (shop == null) {
+				return;
+			}
 			L1ShopBuyOrderList orderList = shop.newBuyOrderList();
 			for (int i = 0; i < size; i++) {
 				orderList.add(readD(), readD());
@@ -90,6 +93,9 @@ public class C_Result extends ClientBasePacket {
 			shop.sellItems(pc, orderList);
 		} else if ((resultType == 1) && (size != 0) && npcImpl.equalsIgnoreCase("L1Merchant")) { // 賣道具
 			L1Shop shop = ShopTable.getInstance().get(npcId);
+			if (shop == null) {
+				return;
+			}
 			L1ShopSellOrderList orderList = shop.newSellOrderList(pc);
 			for (int i = 0; i < size; i++) {
 				orderList.add(readD(), readD());
@@ -103,6 +109,9 @@ public class C_Result extends ClientBasePacket {
 				count = readD();
 				L1Object object = pc.getInventory().getItem(objectId);
 				L1ItemInstance item = (L1ItemInstance) object;
+				if (item == null) {
+					continue;
+				}
 				if (!item.getItem().isTradable()) {
 					tradable = false;
 					pc.sendPackets(new S_ServerMessage(210, item.getItem().getName())); // \f1%0は捨てたりまたは他人に讓ることができません。
@@ -139,6 +148,9 @@ public class C_Result extends ClientBasePacket {
 			pc.saveInventory();
 		} else if ((resultType == 3) && (size != 0)
 				&& npcImpl.equalsIgnoreCase("L1Dwarf") && (level >= 5)) { // 從倉庫取出東西
+			if (!checkWarehousePassword(clientthread, pc)) {
+				return;
+			}
 			int objectId, count;
 			L1ItemInstance item;
 			for (int i = 0; i < size; i++) {
@@ -168,6 +180,9 @@ public class C_Result extends ClientBasePacket {
 					L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
 					L1Object object = pc.getInventory().getItem(objectId);
 					L1ItemInstance item = (L1ItemInstance) object;
+					if (item == null) {
+						continue;
+					}
 					if (clan != null) {
 						if (!item.getItem().isTradable()) {
 							tradable = false;
@@ -220,6 +235,11 @@ public class C_Result extends ClientBasePacket {
 
 			L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
 			if (clan != null) {
+				// 必須先經由倉庫 NPC(階級、密碼檢查)取得血盟倉庫的使用權
+				if (clan.getWarehouseUsingChar() != pc.getId() || !L1Clan.canUseClanWarehouse(pc.getClanRank())) {
+					pc.sendPackets(new S_ServerMessage(728));
+					return;
+				}
 				for (int i = 0; i < size; i++) {
 					objectId = readD();
 					count = readD();
@@ -241,7 +261,7 @@ public class C_Result extends ClientBasePacket {
 			}
 		} else if ((resultType == 5) && (size == 0) && npcImpl.equalsIgnoreCase("L1Dwarf")) { // クラン倉庫から取り出し中にCancel、または、ESCキー
 			L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
-			if (clan != null) {
+			if (clan != null && clan.getWarehouseUsingChar() == pc.getId()) {
 				clan.setWarehouseUsingChar(0); // クラン倉庫のロックを解除
 			}
 		} else if ((resultType == 8) && (size != 0)
@@ -254,6 +274,9 @@ public class C_Result extends ClientBasePacket {
 				count = readD();
 				L1Object object = pc.getInventory().getItem(objectId);
 				L1ItemInstance item = (L1ItemInstance) object;
+				if (item == null) {
+					continue;
+				}
 				if (!item.getItem().isTradable()) {
 					tradable = false;
 					pc.sendPackets(new S_ServerMessage(210, item.getItem().getName())); // \f1%0は捨てたりまたは他人に讓ることができません。
@@ -292,6 +315,9 @@ public class C_Result extends ClientBasePacket {
 		} else if ((resultType == 9) && (size != 0)
 				&& npcImpl.equalsIgnoreCase("L1Dwarf") && (level >= 5)
 				&& pc.isElf()) { // 自分のエルフ倉庫から取り出し
+			if (!checkWarehousePassword(clientthread, pc)) {
+				return;
+			}
 			int objectId, count;
 			L1ItemInstance item;
 			for (int i = 0; i < size; i++) {
@@ -312,184 +338,9 @@ public class C_Result extends ClientBasePacket {
 				}
 			}
 		} else if ((resultType == 0) && (size != 0) && isPrivateShop) { // 個人商店からアイテム購入
-			if (findObject == null) {
-				return;
-			}
-			if (!(findObject instanceof L1PcInstance)) {
-				return;
-			}
-			L1PcInstance targetPc = (L1PcInstance) findObject;
-
-			int order;
-			int count;
-			int price;
-			List<L1PrivateShopSellList> sellList;
-			L1PrivateShopSellList pssl;
-			int itemObjectId;
-			int sellPrice;
-			int sellTotalCount;
-			int sellCount;
-			L1ItemInstance item;
-			boolean[] isRemoveFromList = new boolean[8];
-
-			if (targetPc.isTradingInPrivateShop()) {
-				return;
-			}
-			sellList = targetPc.getSellList();
-			synchronized (sellList) {
-				// 売り切れが発生し、閲覧中のアイテム数とリスト数が異なる
-				if (pc.getPartnersPrivateShopItemCount() != sellList.size()) {
-					return;
-				}
-				targetPc.setTradingInPrivateShop(true);
-
-				for (int i = 0; i < size; i++) { // 購入予定の商品
-					order = readD();
-					count = readD();
-					pssl = sellList.get(order);
-					itemObjectId = pssl.getItemObjectId();
-					sellPrice = pssl.getSellPrice();
-					sellTotalCount = pssl.getSellTotalCount(); // 売る予定の個数
-					sellCount = pssl.getSellCount(); // 売った累計
-					item = targetPc.getInventory().getItem(itemObjectId);
-					if (item == null) {
-						continue;
-					}
-					if (count > sellTotalCount - sellCount) {
-						count = sellTotalCount - sellCount;
-					}
-					if (count == 0) {
-						continue;
-					}
-
-					if (pc.getInventory().checkAddItem(item, count) == L1Inventory.OK) { // 容量重量確認及びメッセージ送信
-						for (int j = 0; j < count; j++) { // オーバーフローをチェック
-							if (sellPrice * j > 2000000000) {
-								// 総販売価格は%dアデナを超過できません。
-								pc.sendPackets(new S_ServerMessage(904, "2000000000"));
-								targetPc.setTradingInPrivateShop(false);
-								return;
-							}
-						}
-						price = count * sellPrice;
-						if (pc.getInventory().checkItem(L1ItemId.ADENA, price)) {
-							L1ItemInstance adena = pc.getInventory().findItemId(L1ItemId.ADENA);
-							if ((targetPc != null) && (adena != null)) {
-								if (targetPc.getInventory().tradeItem(item, count, pc.getInventory()) == null) {
-									targetPc.setTradingInPrivateShop(false);
-									return;
-								}
-								pc.getInventory().tradeItem(adena, price,targetPc.getInventory());
-								String message = item.getItem().getName()+ " (" + String.valueOf(count) + ")";
-								targetPc.sendPackets(new S_ServerMessage(877, pc.getName(), message));
-								pssl.setSellCount(count + sellCount);
-								sellList.set(order, pssl);
-								if (pssl.getSellCount() == pssl.getSellTotalCount()) { // 売る予定の個数を売った
-									isRemoveFromList[order] = true;
-								}
-							}
-						} else {
-							pc.sendPackets(new S_ServerMessage(189)); // \f1アデナが不足しています。
-							break;
-						}
-					} else {
-						pc.sendPackets(new S_ServerMessage(270)); // \f1持っているものが重くて取引できません。
-						break;
-					}
-				}
-				// 売り切れたアイテムをリストの末尾から削除
-				for (int i = 7; i >= 0; i--) {
-					if (isRemoveFromList[i]) {
-						sellList.remove(i);
-					}
-				}
-				targetPc.setTradingInPrivateShop(false);
-			}
+			buyFromPrivateShop(pc, (L1PcInstance) findObject, size);
 		} else if ((resultType == 1) && (size != 0) && isPrivateShop) { // 個人商店にアイテム売却
-			int count;
-			int order;
-			List<L1PrivateShopBuyList> buyList;
-			L1PrivateShopBuyList psbl;
-			int itemObjectId;
-			L1ItemInstance item;
-			int buyPrice;
-			int buyTotalCount;
-			int buyCount;
-			boolean[] isRemoveFromList = new boolean[8];
-
-			L1PcInstance targetPc = null;
-			if (findObject instanceof L1PcInstance) {
-				targetPc = (L1PcInstance) findObject;
-			}
-			if (targetPc.isTradingInPrivateShop()) {
-				return;
-			}
-			targetPc.setTradingInPrivateShop(true);
-			buyList = targetPc.getBuyList();
-
-			for (int i = 0; i < size; i++) {
-				itemObjectId = readD();
-				count = readCH();
-				order = readC();
-				item = pc.getInventory().getItem(itemObjectId);
-				if (item == null) {
-					continue;
-				}
-				psbl = buyList.get(order);
-				buyPrice = psbl.getBuyPrice();
-				buyTotalCount = psbl.getBuyTotalCount(); // 買う予定の個数
-				buyCount = psbl.getBuyCount(); // 買った累計
-				if (count > buyTotalCount - buyCount) {
-					count = buyTotalCount - buyCount;
-				}
-				if (item.isEquipped()) {
-					// pc.sendPackets(new S_ServerMessage(905)); // 無法販賣裝備中的道具。
-					continue;
-				}
-	            if (item.getBless() >= 128) { // 被封印的裝備
-	                // pc.sendPackets(new S_ServerMessage(210, item.getItem().getName())); // \f1%0%d是不可轉移的…
-	                continue;
-	             }
-
-				if (targetPc.getInventory().checkAddItem(item, count) == L1Inventory.OK) { // 容量重量確認及びメッセージ送信
-					for (int j = 0; j < count; j++) { // オーバーフローをチェック
-						if (buyPrice * j > 2000000000) {
-							targetPc.sendPackets(new S_ServerMessage(904, // 総販売価格は%dアデナを超過できません。
-									"2000000000"));
-							return;
-						}
-					}
-					if (targetPc.getInventory().checkItem(L1ItemId.ADENA,
-							count * buyPrice)) {
-						L1ItemInstance adena = targetPc.getInventory()
-								.findItemId(L1ItemId.ADENA);
-						if (adena != null) {
-							targetPc.getInventory().tradeItem(adena,
-									count * buyPrice, pc.getInventory());
-							pc.getInventory().tradeItem(item, count,
-									targetPc.getInventory());
-							psbl.setBuyCount(count + buyCount);
-							buyList.set(order, psbl);
-							if (psbl.getBuyCount() == psbl.getBuyTotalCount()) { // 買う予定の個数を買った
-								isRemoveFromList[order] = true;
-							}
-						}
-					} else {
-						targetPc.sendPackets(new S_ServerMessage(189)); // \f1アデナが不足しています。
-						break;
-					}
-				} else {
-					pc.sendPackets(new S_ServerMessage(271)); // \f1相手が物を持ちすぎていて取引できません。
-					break;
-				}
-			}
-			// 買い切ったアイテムをリストの末尾から削除
-			for (int i = 7; i >= 0; i--) {
-				if (isRemoveFromList[i]) {
-					buyList.remove(i);
-				}
-			}
-			targetPc.setTradingInPrivateShop(false);
+			sellToPrivateShop(pc, (L1PcInstance) findObject, size);
 		} else if ((resultType == 12) && (size != 0)
 				&& npcImpl.equalsIgnoreCase("L1Merchant")) { // 領取寵物
 			int petCost, petCount, divisor, itemObjectId, itemCount = 0;
@@ -550,6 +401,187 @@ public class C_Result extends ClientBasePacket {
 				pc.sendPackets(new S_ServerMessage(189)); // \f1金幣不足。
 			}
 		}
+	}
+
+	/**
+	 * 從其他玩家的個人商店購買道具
+	 */
+	private void buyFromPrivateShop(L1PcInstance pc, L1PcInstance targetPc, int size) {
+		if (pc == targetPc) {
+			return;
+		}
+		List<L1PrivateShopSellList> sellList = targetPc.getSellList();
+		synchronized (sellList) {
+			if (!targetPc.isPrivateShop() || targetPc.isTradingInPrivateShop()) {
+				return;
+			}
+			// 有道具賣完, 與瀏覽中的清單不同
+			if (pc.getPartnersPrivateShopItemCount() != sellList.size()) {
+				return;
+			}
+			targetPc.setTradingInPrivateShop(true);
+			boolean[] soldOut = new boolean[sellList.size()];
+			try {
+				for (int i = 0; i < size; i++) {
+					int order = readD();
+					int count = readD();
+					if ((order < 0) || (order >= sellList.size())) { // 不正常的編號
+						break;
+					}
+					L1PrivateShopSellList pssl = sellList.get(order);
+					L1ItemInstance item = targetPc.getInventory().getItem(pssl.getItemObjectId());
+					if (item == null) {
+						continue;
+					}
+					count = Math.min(count, pssl.getSellTotalCount() - pssl.getSellCount());
+					if (count <= 0) {
+						continue;
+					}
+					if (!isPrivateShopTradable(targetPc, item, count)) {
+						continue;
+					}
+					if (!exchange(targetPc, pc, item, count, pssl.getSellPrice(), pc)) {
+						break;
+					}
+					String message = item.getItem().getName() + " (" + String.valueOf(count) + ")";
+					targetPc.sendPackets(new S_ServerMessage(877, pc.getName(), message));
+					pssl.setSellCount(count + pssl.getSellCount());
+					soldOut[order] = pssl.getSellCount() >= pssl.getSellTotalCount();
+				}
+			} finally {
+				// 從清單末端移除賣完的道具
+				for (int i = soldOut.length - 1; i >= 0; i--) {
+					if (soldOut[i]) {
+						sellList.remove(i);
+					}
+				}
+				targetPc.setTradingInPrivateShop(false);
+			}
+		}
+	}
+
+	/**
+	 * 把道具賣給其他玩家的個人商店
+	 */
+	private void sellToPrivateShop(L1PcInstance pc, L1PcInstance targetPc, int size) {
+		if (pc == targetPc) {
+			return;
+		}
+		List<L1PrivateShopBuyList> buyList = targetPc.getBuyList();
+		synchronized (targetPc.getSellList()) { // 與購買、開關商店使用同一把鎖
+			if (!targetPc.isPrivateShop() || targetPc.isTradingInPrivateShop()) {
+				return;
+			}
+			targetPc.setTradingInPrivateShop(true);
+			boolean[] completed = new boolean[buyList.size()];
+			try {
+				for (int i = 0; i < size; i++) {
+					int itemObjectId = readD();
+					int count = readCH();
+					int order = readC();
+					if (order >= buyList.size()) { // 不正常的編號
+						break;
+					}
+					L1ItemInstance item = pc.getInventory().getItem(itemObjectId);
+					if (item == null) {
+						continue;
+					}
+					L1PrivateShopBuyList psbl = buyList.get(order);
+					// 必須與店主想收購的道具相同
+					L1ItemInstance wanted = targetPc.getInventory().getItem(psbl.getItemObjectId());
+					if ((wanted == null) || (wanted.getItemId() != item.getItemId())
+							|| (wanted.getEnchantLevel() != item.getEnchantLevel())) {
+						continue;
+					}
+					count = Math.min(count, psbl.getBuyTotalCount() - psbl.getBuyCount());
+					if (count <= 0) {
+						continue;
+					}
+					if (!isPrivateShopTradable(pc, item, count)) {
+						continue;
+					}
+					if (!exchange(pc, targetPc, item, count, psbl.getBuyPrice(), pc)) {
+						break;
+					}
+					psbl.setBuyCount(count + psbl.getBuyCount());
+					completed[order] = psbl.getBuyCount() >= psbl.getBuyTotalCount();
+				}
+			} finally {
+				// 從清單末端移除收購完成的道具
+				for (int i = completed.length - 1; i >= 0; i--) {
+					if (completed[i]) {
+						buyList.remove(i);
+					}
+				}
+				targetPc.setTradingInPrivateShop(false);
+			}
+		}
+	}
+
+	/**
+	 * 道具是否可在個人商店交易
+	 */
+	private boolean isPrivateShopTradable(L1PcInstance owner, L1ItemInstance item, int count) {
+		if (item.isEquipped() || (item.getBless() >= 128) || !item.getItem().isTradable()) {
+			return false;
+		}
+		if (item.getCount() < count) {
+			return false;
+		}
+		for (L1NpcInstance petNpc : owner.getPetList().values()) {
+			if ((petNpc instanceof L1PetInstance) && (((L1PetInstance) petNpc).getItemObjId() == item.getId())) {
+				return false;
+			}
+		}
+		for (L1DollInstance doll : owner.getDollList().values()) {
+			if (doll.getItemObjId() == item.getId()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * 以道具交換金幣, 先付款再交貨
+	 * 
+	 * @param messageTo 交易失敗時接收訊息的玩家
+	 * @return 交易是否完成
+	 */
+	private boolean exchange(L1PcInstance seller, L1PcInstance buyer, L1ItemInstance item, int count,
+			int unitPrice, L1PcInstance messageTo) {
+		long price = (long) unitPrice * count;
+		if ((unitPrice <= 0) || (price > L1Inventory.MAX_AMOUNT)
+				|| (seller.getInventory().countItems(L1ItemId.ADENA) + price > L1Inventory.MAX_AMOUNT)) {
+			messageTo.sendPackets(new S_ServerMessage(904, "2000000000")); // 総販売価格は%dアデナを超過できません。
+			return false;
+		}
+		if (buyer.getInventory().checkAddItem(item, count) != L1Inventory.OK) { // 檢查容量與重量
+			messageTo.sendPackets(new S_ServerMessage(messageTo == buyer ? 270 : 271));
+			return false;
+		}
+		L1ItemInstance adena = buyer.getInventory().findItemId(L1ItemId.ADENA);
+		if ((adena == null) || (buyer.getInventory().tradeItem(adena, (int) price, seller.getInventory()) == null)) {
+			buyer.sendPackets(new S_ServerMessage(189)); // \f1アデナが不足しています。
+			return false;
+		}
+		if (seller.getInventory().tradeItem(item, count, buyer.getInventory()) == null) {
+			// 道具在付款後已經不在, 退還金幣
+			seller.getInventory().tradeItem(seller.getInventory().findItemId(L1ItemId.ADENA), (int) price, buyer.getInventory());
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * 有設定倉庫密碼時, 必須先輸入正確的密碼。每次輸入只能領取一次。
+	 */
+	private boolean checkWarehousePassword(ClientThread client, L1PcInstance pc) {
+		if ((client.getAccount() != null) && (client.getAccount().getWarePassword() > 0) && !pc.isWarehouseUnlocked()) {
+			pc.sendPackets(new S_ServerMessage(835)); // 密碼錯誤
+			return false;
+		}
+		pc.setWarehouseUnlocked(false);
+		return true;
 	}
 
 	@Override

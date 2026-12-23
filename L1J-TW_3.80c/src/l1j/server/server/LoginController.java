@@ -110,6 +110,10 @@ public class LoginController {
 			}
 		}
 		
+		// 只移除自己的登記, 避免移除同帳號的新連線
+		if (_accounts.get(client.getAccountName()) != client) {
+			return false;
+		}
 		return _accounts.remove(client.getAccountName()) != null;
 	}
 }

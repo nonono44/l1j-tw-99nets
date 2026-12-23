@@ -673,7 +673,9 @@ public class L1NpcInstance extends L1Character {
 		L1ItemInstance item = groundInventory.tradeItem(targetItem,
 				targetItem.getCount(), getInventory());
 		turnOnOffLight();
-		onGetItem(item);
+		if (item != null) {
+			onGetItem(item);
+		}
 		_targetItemList.remove(_targetItem);
 		_targetItem = null;
 		setSleepTime(1000);

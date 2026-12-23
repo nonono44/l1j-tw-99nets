@@ -15,22 +15,29 @@
 package l1j.server.telnet;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import l1j.server.Config;
 
 public class TelnetServer {
+	private static Logger _log = Logger.getLogger(TelnetServer.class.getName());
+
 	private static TelnetServer _instance;
 
 	private class ServerThread extends Thread {
-		ServerSocket _sock;
+		private final ServerSocket _sock;
+
+		ServerThread(ServerSocket sock) {
+			_sock = sock;
+		}
 
 		@Override
 		public void run() {
 			try {
-				_sock = new ServerSocket(Config.TELNET_SERVER_PORT);
-
 				while (true) {
 					Socket sock = _sock.accept();
 					new TelnetConnection(sock);
@@ -47,8 +54,25 @@ public class TelnetServer {
 	private TelnetServer() {
 	}
 
-	public void start() {
-		new ServerThread().start();
+	/**
+	 * @return 使用中的 port, 沒有啟動時為 -1
+	 */
+	public int start() {
+		try {
+			InetAddress address = InetAddress.getByName(Config.TELNET_BIND_ADDRESS);
+			if (!address.isLoopbackAddress() && Config.TELNET_PASSWORD.isEmpty()) {
+				_log.severe("TelnetBindAddress 不是本機位址, 必須設定 TelnetPassword, Telnet 沒有啟動。");
+				System.out.println("Telnet 沒有啟動: 請設定 TelnetPassword");
+				return -1;
+			}
+			ServerSocket sock = new ServerSocket(Config.TELNET_SERVER_PORT, 50, address);
+			new ServerThread(sock).start();
+			return sock.getLocalPort();
+		} catch (IOException e) {
+			_log.log(Level.SEVERE, "Telnet 啟動失敗", e);
+			System.out.println("Telnet 啟動失敗: " + e.getMessage());
+			return -1;
+		}
 	}
 
 	public static TelnetServer getInstance() {

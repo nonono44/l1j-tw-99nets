@@ -15,6 +15,7 @@
 package l1j.server.server.clientpackets;
 
 import l1j.server.server.Account;
+import l1j.server.server.AttemptLimiter;
 import l1j.server.server.ClientThread;
 import l1j.server.server.model.L1Clan;
 import l1j.server.server.model.L1Object;
@@ -67,7 +68,8 @@ public class C_WarePassword extends ClientBasePacket {
 			}
 
 			// 進行密碼變更
-			else if ((pass1 > 0) && (pass1 == account.getWarePassword())) {
+			else if ((pass1 > 0) && !AttemptLimiter.getInstance().isBlocked("ware:" + account.getName())
+					&& (pass1 == account.getWarePassword())) {
 				// 進行密碼變更
 				if (pass1 == pass2) {
 					// [342::你不能使用舊的密碼當作新的密碼。請再次輸入密碼。]
@@ -81,6 +83,7 @@ public class C_WarePassword extends ClientBasePacket {
 					pc.sendPackets(new S_SystemMessage("倉庫密碼取消完成。"));
 				}
 			} else {
+				AttemptLimiter.getInstance().fail("ware:" + account.getName());
 				// 送出密碼錯誤的提示訊息[835:密碼錯誤。]
 				pc.sendPackets(new S_ServerMessage(L1SystemMessageId.$835));
 			}
@@ -88,7 +91,14 @@ public class C_WarePassword extends ClientBasePacket {
 
 		// 密碼驗證
 		else {
+			String limiterKey = "ware:" + account.getName();
+			if (AttemptLimiter.getInstance().isBlocked(limiterKey)) {
+				pc.sendPackets(new S_ServerMessage(835));
+				return;
+			}
 			if (account.getWarePassword() == pass1) {
+				AttemptLimiter.getInstance().succeed(limiterKey);
+				pc.setWarehouseUnlocked(type == 1); // 血盟倉庫以使用權(WarehouseUsingChar)控管
 				int objid = pass2;
 				L1Object obj = L1World.getInstance().findObject(objid);
 				if (pc.getLevel() >= 5) {// 判斷玩家等級
@@ -136,6 +146,7 @@ public class C_WarePassword extends ClientBasePacket {
 					}
 				}
 			} else {
+				AttemptLimiter.getInstance().fail(limiterKey);
 				// 送出密碼錯誤的提示訊息
 				pc.sendPackets(new S_ServerMessage(835));
 			}

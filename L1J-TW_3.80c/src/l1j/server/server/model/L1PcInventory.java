@@ -97,7 +97,7 @@ public class L1PcInventory extends L1Inventory {
 	}
 
 	public int checkAddItem(L1ItemInstance item, int count, boolean message) {
-		if (item == null) {
+		if (item == null || count <= 0) {
 			return -1;
 		}
 		if (getSize() > MAX_SIZE
@@ -109,15 +109,15 @@ public class L1PcInventory extends L1Inventory {
 			return SIZE_OVER;
 		}
 
-		int weight = getWeight() + item.getItem().getWeight() * count / 1000
-				+ 1;
-		if (weight < 0 || (item.getItem().getWeight() * count / 1000) < 0) {
+		long itemWeight = (long) item.getItem().getWeight() * count / 1000;
+		long weight = getWeight() + itemWeight + 1;
+		if (weight < 0 || weight > Integer.MAX_VALUE) {
 			if (message) {
 				sendOverMessage(82); // 此物品太重了，所以你無法攜帶。
 			}
 			return WEIGHT_OVER;
 		}
-		if (calcWeight242(weight) >= 242) {
+		if (calcWeight242((int) weight) >= 242) {
 			if (message) {
 				sendOverMessage(82); // 此物品太重了，所以你無法攜帶。
 			}
@@ -125,7 +125,7 @@ public class L1PcInventory extends L1Inventory {
 		}
 
 		L1ItemInstance itemExist = findItemId(item.getItemId());
-		if (itemExist != null && (itemExist.getCount() + count) > MAX_AMOUNT) {
+		if (itemExist != null && ((long) itemExist.getCount() + count) > MAX_AMOUNT) {
 			if (message) {
 				getOwner().sendPackets(
 						new S_ServerMessage(166, "所持有的金幣",

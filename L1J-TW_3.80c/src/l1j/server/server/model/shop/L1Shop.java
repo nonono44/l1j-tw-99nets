@@ -15,12 +15,14 @@
 package l1j.server.server.model.shop;
 
 import java.util.List;
+import java.util.Map;
 
 import l1j.server.Config;
 import l1j.server.server.datatables.CastleTable;
 import l1j.server.server.datatables.ItemTable;
 import l1j.server.server.datatables.TownTable;
 import l1j.server.server.model.L1CastleLocation;
+import l1j.server.server.model.L1Inventory;
 import l1j.server.server.model.L1PcInventory;
 import l1j.server.server.model.L1TaxCalculator;
 import l1j.server.server.model.L1TownLocation;
@@ -36,6 +38,7 @@ import l1j.server.server.templates.L1ShopItem;
 import l1j.server.server.utils.IntRange;
 import l1j.server.server.utils.Random;
 import l1j.server.server.utils.collections.Lists;
+import l1j.server.server.utils.collections.Maps;
 
 public class L1Shop {
 	private final int _npcId;
@@ -96,6 +99,9 @@ public class L1Shop {
 	}
 
 	public L1AssessedItem assessItem(L1ItemInstance item) {
+		if (!isPurchaseableItem(item)) { // 裝備中、強化過、封印的道具不收購
+			return null;
+		}
 		L1ShopItem shopItem = getPurchasingItem(item.getItemId());
 		if (shopItem == null) {
 			return null;
@@ -136,6 +142,10 @@ public class L1Shop {
 	 * @return 何らかの理由でアイテムを販売できない場合、false
 	 */
 	private boolean ensureSell(L1PcInstance pc, L1ShopBuyOrderList orderList) {
+		if (!orderList.isValid()) { // 數量或總額異常
+			pc.sendPackets(new S_ServerMessage(904, "2000000000"));
+			return false;
+		}
 		int price = orderList.getTotalPriceTaxIncluded();
 		// オーバーフローチェック
 		if (!IntRange.includes(price, 0, 2000000000)) {
@@ -145,13 +155,12 @@ public class L1Shop {
 		}
 		// 購入できるかチェック
 		if (!pc.getInventory().checkItem(L1ItemId.ADENA, price)) {
-			System.out.println(price);
 			// \f1アデナが不足しています。
 			pc.sendPackets(new S_ServerMessage(189));
 			return false;
 		}
 		// 重量チェック
-		int currentWeight = pc.getInventory().getWeight() * 1000;
+		long currentWeight = pc.getInventory().getWeight() * 1000L;
 		if (currentWeight + orderList.getTotalWeight() > pc.getMaxWeight() * 1000) {
 			// アイテムが重すぎて、これ以上持てません。
 			pc.sendPackets(new S_ServerMessage(82));
@@ -159,9 +168,21 @@ public class L1Shop {
 		}
 		// 個数チェック
 		int totalCount = pc.getInventory().getSize();
+		Map<Integer, Long> stacks = Maps.newMap();
 		for (L1ShopBuyOrder order : orderList.getList()) {
 			L1Item temp = order.getItem().getItem();
 			if (temp.isStackable()) {
+				// 堆疊後的數量不可超過上限
+				Long stack = stacks.get(temp.getItemId());
+				if (stack == null) {
+					stack = (long) pc.getInventory().countItems(temp.getItemId());
+				}
+				stack += order.getCount();
+				if (stack > L1Inventory.MAX_AMOUNT) {
+					pc.sendPackets(new S_ServerMessage(904, "2000000000"));
+					return false;
+				}
+				stacks.put(temp.getItemId(), stack);
 				if (!pc.getInventory().checkItem(temp.getItemId())) {
 					totalCount += 1;
 				}
@@ -358,16 +379,29 @@ public class L1Shop {
 	 */
 	public void buyItems(L1ShopSellOrderList orderList) {
 		L1PcInventory inv = orderList.getPc().getInventory();
-		int totalPrice = 0;
+		// 先確認賣出後金幣不會超過上限, 再收走道具
+		long expected = inv.countItems(L1ItemId.ADENA);
+		for (L1ShopSellOrder order : orderList.getList()) {
+			L1ItemInstance item = inv.getItem(order.getItem().getTargetId());
+			if (item != null) {
+				expected += (long) order.getItem().getAssessedPrice()
+						* Math.min(order.getCount(), item.getCount());
+			}
+		}
+		if (expected > L1Inventory.MAX_AMOUNT) {
+			orderList.getPc().sendPackets(new S_ServerMessage(904, "2000000000"));
+			return;
+		}
+
+		long totalPrice = 0;
 		for (L1ShopSellOrder order : orderList.getList()) {
 			int count = inv.removeItem(order.getItem().getTargetId(),
 					order.getCount());
-			totalPrice += order.getItem().getAssessedPrice() * count;
+			totalPrice += (long) order.getItem().getAssessedPrice() * count;
 		}
 
-		totalPrice = IntRange.ensure(totalPrice, 0, 2000000000);
 		if (0 < totalPrice) {
-			inv.storeItem(L1ItemId.ADENA, totalPrice);
+			inv.storeItem(L1ItemId.ADENA, (int) totalPrice);
 		}
 	}
 

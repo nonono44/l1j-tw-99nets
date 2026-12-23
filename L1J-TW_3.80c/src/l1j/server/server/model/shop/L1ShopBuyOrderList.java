@@ -47,11 +47,20 @@ public class L1ShopBuyOrderList {
 
 	private final L1TaxCalculator _taxCalc;
 
-	private int _totalWeight = 0;
+	/** 一次交易的總額與單一道具數量上限 */
+	private static final long MAX_AMOUNT = 2000000000L;
 
-	private int _totalPrice = 0;
+	/** 不可堆疊的道具, 一次最多購買的數量(背包上限) */
+	private static final long MAX_UNSTACKABLE = 180;
 
-	private int _totalPriceTaxIncluded = 0;
+	private long _totalWeight = 0;
+
+	private long _totalPrice = 0;
+
+	private long _totalPriceTaxIncluded = 0;
+
+	/** 訂單內含有不正常的數量或編號時為 false, 整筆訂單不成立 */
+	private boolean _valid = true;
 
 	L1ShopBuyOrderList(L1Shop shop) {
 		_shop = shop;
@@ -59,49 +68,65 @@ public class L1ShopBuyOrderList {
 	}
 
 	public void add(int orderNumber, int count) {
-		if (_shop.getSellingItems().size() < orderNumber) {
+		if (!_valid) {
+			return;
+		}
+		if ((orderNumber < 0) || (orderNumber >= _shop.getSellingItems().size()) || (count <= 0)) {
+			_valid = false;
 			return;
 		}
 		L1ShopItem shopItem = _shop.getSellingItems().get(orderNumber);
 
 		int price = (int) (shopItem.getPrice() * Config.RATE_SHOP_SELLING_PRICE);
-		// オーバーフローチェック
-		for (int j = 0; j < count; j++) {
-			if (price * j < 0) {
-				return;
-			}
-		}
-		if (_totalPrice < 0) {
+		long amount = (long) count * shopItem.getPackCount();
+		if ((price < 0) || (amount <= 0) || (amount > MAX_AMOUNT)) {
+			_valid = false;
 			return;
 		}
-		_totalPrice += price * count;
+		// 以 long 計算, 避免溢位
+		_totalPrice += (long) price * count;
 		_totalPriceTaxIncluded += _taxCalc.layTax(price) * count;
-		_totalWeight += shopItem.getItem().getWeight() * count * shopItem.getPackCount();
+		_totalWeight += (long) shopItem.getItem().getWeight() * amount;
+		if ((_totalPrice > MAX_AMOUNT) || (_totalPriceTaxIncluded > MAX_AMOUNT)) {
+			_valid = false;
+			return;
+		}
 
 		if (shopItem.getItem().isStackable()) {
-			_list.add(new L1ShopBuyOrder(shopItem, count * shopItem.getPackCount()));
+			_list.add(new L1ShopBuyOrder(shopItem, (int) amount));
 			return;
 		}
 
-		for (int i = 0; i < (count * shopItem.getPackCount()); i++) {
+		if (_list.size() + amount > MAX_UNSTACKABLE) {
+			_valid = false;
+			return;
+		}
+		for (int i = 0; i < amount; i++) {
 			_list.add(new L1ShopBuyOrder(shopItem, 1));
 		}
+	}
+
+	/**
+	 * @return 訂單內容(編號、數量、總額)都正常時為 true
+	 */
+	public boolean isValid() {
+		return _valid;
 	}
 
 	List<L1ShopBuyOrder> getList() {
 		return _list;
 	}
 
-	public int getTotalWeight() {
+	public long getTotalWeight() {
 		return _totalWeight;
 	}
 
 	public int getTotalPrice() {
-		return _totalPrice;
+		return (int) _totalPrice; // isValid() 時不會超過上限
 	}
 
 	public int getTotalPriceTaxIncluded() {
-		return _totalPriceTaxIncluded;
+		return (int) _totalPriceTaxIncluded; // isValid() 時不會超過上限
 	}
 
 	L1TaxCalculator getTaxCalculator() {

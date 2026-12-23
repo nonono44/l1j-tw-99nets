@@ -203,8 +203,26 @@ public class PacketHandler {
 		_client = clientthread;
 	}
 
+	private static boolean isAllowedBeforeLogin(int opcode) {
+		switch (opcode) {
+			case C_OPCODE_CLIENTVERSION:
+			case C_OPCODE_LOGINPACKET:
+			case C_OPCODE_BEANFUNLOGINPACKET:
+			case C_OPCODE_KEEPALIVE:
+			case C_OPCODE_CHANGECHAR:
+			case C_OPCODE_QUITGAME:
+				return true;
+			default:
+				return false;
+		}
+	}
+
 	public void handlePacket(byte abyte0[], L1PcInstance object) throws Exception {
 		int i = abyte0[0] & 0xff;
+
+		if ((_client.getAccount() == null) && !isAllowedBeforeLogin(i)) { // 登入前只處理登入相關的封包
+			return;
+		}
 
 		switch (i) {
 			case C_OPCODE_EXCLUDE:

@@ -181,6 +181,9 @@ public class C_NPCAction extends ClientBasePacket {
 				npc.onFinalAction(pc, s);
 			} else if (obj instanceof L1PcInstance) {
 				target = (L1PcInstance) obj;
+				if (target != pc) { // 變身清單只會送給本人, 不可替他人選擇
+					return;
+				}
 				int awakeSkillId = target.getAwakeSkillId();
 				if ((awakeSkillId == AWAKEN_ANTHARAS)
 						|| (awakeSkillId == AWAKEN_FAFURION)

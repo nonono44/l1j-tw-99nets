@@ -44,6 +44,13 @@ public class C_DeleteChar extends ClientBasePacket {
 
 		try {
 			L1PcInstance pc = CharacterTable.getInstance().restoreCharacter(name);
+			// 只能刪除自己帳號內的角色, 且不可在遊戲中刪除
+			if ((client.getAccountName() == null) || (client.getActiveChar() != null)
+					|| ((pc != null) && !client.getAccountName().equalsIgnoreCase(pc.getAccountName()))) {
+				_log.warning("不正常的刪除角色要求: account=" + client.getAccountName() + " char=" + name + " ip=" + client.getIp());
+				client.close();
+				return;
+			}
 			if (pc != null && pc.getLevel() >= 5 && Config.DELETE_CHARACTER_AFTER_7DAYS) {
 				if (pc.getType() < 32) {
 					if (pc.isCrown()) {

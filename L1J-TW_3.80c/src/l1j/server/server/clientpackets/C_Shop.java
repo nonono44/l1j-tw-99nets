@@ -19,6 +19,7 @@ import java.util.List;
 
 import l1j.server.server.ActionCodes;
 import l1j.server.server.ClientThread;
+import l1j.server.server.model.L1Inventory;
 import l1j.server.server.model.L1PolyMorph;
 import l1j.server.server.model.Instance.L1DollInstance;
 import l1j.server.server.model.Instance.L1ItemInstance;
@@ -44,6 +45,9 @@ public class C_Shop extends ClientBasePacket {
 
 	private static final String C_SHOP = "[C] C_Shop";
 
+	/** 販賣、收購清單各自的上限 */
+	private static final int MAX_ENTRIES = 8;
+
 	/**
 	 * 『來源:客戶端』<位址:38>{長度:36}(時間:-465193548)
         0000: 26 00 01 00 d4 b3 75 00 05 00 00 00 01 00 00 00 &.....u.........
@@ -66,12 +70,41 @@ public class C_Shop extends ClientBasePacket {
 
 		List<L1PrivateShopSellList> sellList = pc.getSellList();
 		List<L1PrivateShopBuyList> buyList = pc.getBuyList();
-		L1ItemInstance checkItem;
-		boolean tradable = true;
 
 		int type = readC();
+		synchronized (sellList) { // 與個人商店的交易使用同一把鎖
+			if (pc.isTradingInPrivateShop()) {
+				return;
+			}
+			if (type == 0) { // 重新開店時, 不沿用舊的清單
+				sellList.clear();
+				buyList.clear();
+			}
+			handleShop(pc, type, sellList, buyList);
+		}
+	}
+
+	/** 清單內容是否正常 */
+	private static boolean isValidEntry(L1ItemInstance item, int price, int count) {
+		return (item != null) && (price > 0) && (price <= L1Inventory.MAX_AMOUNT) && (count > 0);
+	}
+
+	private void rejectShop(L1PcInstance pc, List<L1PrivateShopSellList> sellList, List<L1PrivateShopBuyList> buyList) {
+		sellList.clear();
+		buyList.clear();
+		pc.setPrivateShop(false);
+		pc.sendPackets(new S_ServerMessage(904, "2000000000"));
+	}
+
+	private void handleShop(L1PcInstance pc, int type, List<L1PrivateShopSellList> sellList, List<L1PrivateShopBuyList> buyList) {
+		L1ItemInstance checkItem;
+		boolean tradable = true;
 		if (type == 0) { // 開始
 			int sellTotalCount = readH();
+			if (sellTotalCount > MAX_ENTRIES) {
+				rejectShop(pc, sellList, buyList);
+				return;
+			}
 			int sellObjectId;
 			int sellPrice;
 			int sellCount;
@@ -81,6 +114,10 @@ public class C_Shop extends ClientBasePacket {
 				sellCount = readD();
 				// 檢查交易項目
 				checkItem = pc.getInventory().getItem(sellObjectId);
+				if (!isValidEntry(checkItem, sellPrice, sellCount) || (sellCount > checkItem.getCount())) {
+					rejectShop(pc, sellList, buyList);
+					return;
+				}
 				if (!checkItem.getItem().isTradable()) {
 					tradable = false;
 					pc.sendPackets(new S_ServerMessage(L1SystemMessageId.$166, checkItem.getItem().getName(), "這是不可能處理。"));
@@ -102,6 +139,10 @@ public class C_Shop extends ClientBasePacket {
 				sellList.add(pssl);
 			}
 			int buyTotalCount = readH();
+			if (buyTotalCount > MAX_ENTRIES) {
+				rejectShop(pc, sellList, buyList);
+				return;
+			}
 			int buyObjectId;
 			int buyPrice;
 			int buyCount;
@@ -111,6 +152,10 @@ public class C_Shop extends ClientBasePacket {
 				buyCount = readD();
 				// 檢查交易項目
 				checkItem = pc.getInventory().getItem(buyObjectId);
+				if (!isValidEntry(checkItem, buyPrice, buyCount)) {
+					rejectShop(pc, sellList, buyList);
+					return;
+				}
 				if (!checkItem.getItem().isTradable()) {
 					tradable = false;
 					pc.sendPackets(new S_ServerMessage(L1SystemMessageId.$166, checkItem.getItem().getName(), "這是不可能處理。"));

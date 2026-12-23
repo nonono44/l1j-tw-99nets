@@ -14,38 +14,36 @@
  */
 package l1j.server.server.storage.mysql;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
-import java.util.StringTokenizer;
+import java.util.List;
 import java.util.TimerTask;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.zip.GZIPOutputStream;
 
 import l1j.server.Config;
 import l1j.server.L1Message;
-import l1j.server.server.utils.LogRecorder;
-import l1j.server.server.utils.SystemUtil;
-import l1j.server.server.utils.UnZipUtil;
 
 /**
  * MySQL dump 備份程序
+ * <p>
+ * 直接執行 mysqldump 並由程式寫檔與壓縮, 不經過 shell, 各作業系統行為相同。
  * 
  * @author L1J-TW-99nets
  */
 public class MysqlAutoBackup extends TimerTask {
+	private static Logger _log = Logger.getLogger(MysqlAutoBackup.class.getName());
+
 	private static MysqlAutoBackup _instance;
-	private static final String Username = Config.DB_LOGIN;
-	private static final String Passwords = Config.DB_PASSWORD;
-	private static String FilenameEx = "";
-	private static String GzipCmd = "";
-	private static String Database = null;
-	private static File dir = new File(".\\DbBackup\\");
-	private static boolean GzipUse = Config.CompressGzip;
-	private static boolean done = false;
-	private static String os = SystemUtil.gerOs();
-	private static String osArch = SystemUtil.getOsArchitecture();
+
+	private static final File dir = new File("DbBackup");
 
 	public static MysqlAutoBackup getInstance() {
 		if (_instance == null) {
@@ -56,111 +54,82 @@ public class MysqlAutoBackup extends TimerTask {
 
 	public MysqlAutoBackup() {
 		L1Message.getInstance();
-		Database = DatabaseName();
-		if (!dir.isDirectory()) {
-			dir.mkdir();
-			dir.setWritable(true);
-		}
-
-		// 壓縮是否開啟
-		GzipCmd = GzipUse ? " | gzip" : "";
-		FilenameEx = GzipUse ? ".sql.gz" : ".sql";
-
-		// 檢查gzip.exe是否安裝 for Windows
-		if (GzipUse && os == "Windows" && !done) {
-			if (osArch == "x86") {
-				checkGzip("C:\\Windows\\System32");
-			} else if (osArch == "x64") {
-				checkGzip("C:\\Windows\\SysWOW64");
-			}
-			done = true;
-		}
 	}
 
 	@Override
 	public void run() {
-		if (os == "Windows") {
-			try {
-				System.out.println("(MYSQL is backing now...)");
-				/**
-				 * mysqldump --user=[Username] --password=[password]
-				 * [databasename] > [backupfile.sql]
-				 */
-				StringBuilder exeText = new StringBuilder("mysqldump --user=");
-				exeText.append(Username + " --password=");
-				exeText.append(Passwords + " ");
-				exeText.append(Database+ " --opt --skip-extended-insert --skip-quick");
-				exeText.append(GzipCmd + " > ");
-				exeText.append(dir.getCanonicalPath() + new SimpleDateFormat("\\yyyy-MM-dd-kkmm").format(new Date()) + FilenameEx);
-				try {
-					Runtime rt = Runtime.getRuntime();
-					Process p = rt.exec("cmd /c " + exeText.toString());
-					BufferedReader bf = new BufferedReader (new InputStreamReader(p.getInputStream()));
-					String msg = null;
-					while((msg = bf.readLine()) != null){
-						LogRecorder.writeLog(msg);
-					}
-				} finally {
-					System.out.println("(MYSQL is backed over.)" + "\n" + L1Message.waitingforuser);// 等待玩家連線
-				}
-			} catch (IOException ioe) {
-				ioe.printStackTrace();
+		System.out.println("(MYSQL is backing now...)");
+		try {
+			backup();
+			System.out.println("(MYSQL is backed over.)" + "\n" + L1Message.waitingforuser);// 等待玩家連線
+		} catch (Exception e) {
+			_log.log(Level.SEVERE, "MySQL 備份失敗", e);
+			System.out.println("(MYSQL backup FAILED: " + e.getMessage() + ")");
+		}
+	}
 
-			} catch (Exception e) {
-				e.printStackTrace();
+	/**
+	 * @return 備份檔
+	 */
+	File backup() throws Exception {
+		dir.mkdirs();
+		File file = new File(dir, new SimpleDateFormat("yyyy-MM-dd-kkmm").format(new Date())
+				+ (Config.CompressGzip ? ".sql.gz" : ".sql"));
+
+		ProcessBuilder builder = new ProcessBuilder(getCommand());
+		builder.environment().put("MYSQL_PWD", Config.DB_PASSWORD); // 密碼不出現在指令列
+		File errorLog = File.createTempFile("mysqldump", ".log");
+		builder.redirectError(errorLog);
+		boolean isSuccess = false;
+		try {
+			Process process = builder.start();
+			process.getOutputStream().close();
+			InputStream in = process.getInputStream();
+			OutputStream out = new FileOutputStream(file);
+			try {
+				if (Config.CompressGzip) {
+					out = new GZIPOutputStream(out);
+				}
+				byte[] buffer = new byte[8192];
+				int size;
+				while ((size = in.read(buffer)) != -1) {
+					out.write(buffer, 0, size);
+				}
+			} finally {
+				out.close();
+				in.close();
 			}
-		} else if (os == "Linux") {
-			try {
-				System.out.println("(MYSQL is backing now...)");
-				/**
-				 * mysqldump --user=[Username] --password=[password]
-				 * [databasename] > [backupfile.sql]
-				 */
-				StringBuilder exeText = new StringBuilder("mysqldump --user=");
-				exeText.append(Username + " --password=");
-				exeText.append(Passwords + " ");
-				exeText.append(Database+ " --opt --skip-extended-insert --skip-quick");
-				exeText.append(GzipCmd + " > ");
-				exeText.append(dir.getCanonicalPath() + new SimpleDateFormat("\\yyyy-MM-dd-kkmm").format(new Date()) + FilenameEx);
-				try {
-					Runtime rt = Runtime.getRuntime();
-					rt.exec(exeText.toString());
-				} finally {
-					System.out.println("(MYSQL is backed over.)" + "\n" + L1Message.waitingforuser);// 等待玩家連線
-				}
-			} catch (IOException ioe) {
-				ioe.printStackTrace();
-
-			} catch (Exception e) {
-				e.printStackTrace();
+			int exitCode = process.waitFor();
+			if (exitCode != 0) {
+				throw new Exception("mysqldump exit code " + exitCode + ": "
+						+ new String(java.nio.file.Files.readAllBytes(errorLog.toPath())).trim());
+			}
+			isSuccess = true;
+			return file;
+		} finally {
+			errorLog.delete();
+			if (!isSuccess) { // 不留下不完整的備份檔
+				file.delete();
 			}
 		}
 	}
-	
-	/**
-	 * 負責檢查Gzip.exe是否安裝
-	 */
-	private static void checkGzip(String SystemRoot){
-		System.out.println("[MySQL]checking gzip.exe is installed or not...");
-		File gzip = new File(SystemRoot+"\\gzip.exe");
-		if (gzip.exists()) {
-			System.out.println("mysql auto backup is running...ok!");
-		} else {
-			System.err.println("[MySQL]Gzip.exe不存在，系統正在處理中...");
-			gzip = new File(".\\docs\\gzip124xN.zip");
-			UnZipUtil.unZip(gzip.getAbsolutePath(), SystemRoot);
+
+	private static List<String> getCommand() {
+		// jdbc:mysql://host:port/database?options
+		URI uri = URI.create(Config.DB_URL.substring("jdbc:".length()));
+		List<String> command = new ArrayList<String>();
+		command.add("mysqldump");
+		command.add("--user=" + Config.DB_LOGIN);
+		if (uri.getHost() != null) {
+			command.add("--host=" + uri.getHost());
 		}
-	}
-	
-	/**
-	 * @return database name
-	 */
-	private static String DatabaseName(){
-		StringTokenizer sk = new StringTokenizer(Config.DB_URL, "/");
-		sk.nextToken();
-		sk.nextToken();
-		sk = new StringTokenizer(sk.nextToken(), "?");
-		Database = sk.nextToken();
-		return Database;
+		if (uri.getPort() != -1) {
+			command.add("--port=" + uri.getPort());
+		}
+		command.add("--opt");
+		command.add("--skip-extended-insert");
+		command.add("--skip-quick");
+		command.add(uri.getPath().substring(1));
+		return command;
 	}
 }

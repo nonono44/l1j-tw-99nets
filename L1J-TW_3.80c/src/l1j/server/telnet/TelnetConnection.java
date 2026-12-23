@@ -20,7 +20,9 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.Socket;
+import java.security.MessageDigest;
 
+import l1j.server.Config;
 import l1j.server.server.utils.StreamUtil;
 import l1j.server.telnet.command.TelnetCommandExecutor;
 import l1j.server.telnet.command.TelnetCommandResult;
@@ -46,6 +48,17 @@ public class TelnetConnection {
 				out = new BufferedWriter(osw);
 
 				String cmd = null;
+				if (!Config.TELNET_PASSWORD.isEmpty()) {
+					cmd = in.readLine();
+					if ((cmd == null) || !MessageDigest.isEqual(cmd.getBytes("UTF-8"), ("auth " + Config.TELNET_PASSWORD).getBytes("UTF-8"))) {
+						out.write("1 Unauthorized\r\n");
+						out.flush();
+						_socket.close();
+						return;
+					}
+					out.write("0 OK\r\n\r\n");
+					out.flush();
+				}
 				while (null != (cmd = in.readLine())) {
 					TelnetCommandResult result = TelnetCommandExecutor
 							.getInstance().execute(cmd);

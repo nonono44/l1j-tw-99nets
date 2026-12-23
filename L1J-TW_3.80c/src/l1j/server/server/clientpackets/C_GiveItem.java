@@ -106,6 +106,9 @@ public class C_GiveItem extends ClientBasePacket {
 			return;
 		}
 		item = inv.tradeItem(item, count, targetInv);
+		if (item == null) {
+			return;
+		}
 		target.onGetItem(item);
 		target.turnOnOffLight();
 		pc.turnOnOffLight();

@@ -45,24 +45,34 @@ public class C_Drawal extends ClientBasePacket {
 		}
 		
 		readD();
-		int j = Math.abs(readD());
+		int j = readD();
+		if (j <= 0) {
+			return;
+		}
 		
 		L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
 		if (clan != null) {
+			if (pc.getId() != clan.getLeaderId()) { // 只有盟主可以領取城堡公庫
+				pc.sendPackets(new S_ServerMessage(518));
+				return;
+			}
 			int castle_id = clan.getCastleId();
 			if (castle_id != 0) {
 				L1Castle l1castle = CastleTable.getInstance().getCastleTable(castle_id);
-				int money = l1castle.getPublicMoney();
-				money -= j;
 				L1ItemInstance item = ItemTable.getInstance().createItem(L1ItemId.ADENA);
 				if (item != null) {
-					l1castle.setPublicMoney(money);
-					CastleTable.getInstance().updateCastle(l1castle);
-					if (pc.getInventory().checkAddItem(item, j) == L1Inventory.OK) {
+					synchronized (l1castle) {
+						int money = l1castle.getPublicMoney();
+						if (money < j) { // 公庫餘額不足
+							pc.sendPackets(new S_ServerMessage(189));
+							return;
+						}
+						if (pc.getInventory().checkAddItem(item, j) != L1Inventory.OK) {
+							return;
+						}
+						l1castle.setPublicMoney(money - j);
+						CastleTable.getInstance().updateCastle(l1castle);
 						pc.getInventory().storeItem(L1ItemId.ADENA, j);
-					}
-					else {
-						L1World.getInstance().getInventory(pc.getX(), pc.getY(), pc.getMapId()).storeItem(L1ItemId.ADENA, j);
 					}
 					pc.sendPackets(new S_ServerMessage(143, "$457", "$4" + " (" + j + ")")); // \f1%0%s
 																								// 給你

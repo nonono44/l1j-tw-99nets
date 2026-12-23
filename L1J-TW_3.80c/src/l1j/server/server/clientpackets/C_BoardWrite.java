@@ -18,8 +18,10 @@ import java.util.logging.Logger;
 import l1j.server.server.ClientThread;
 import l1j.server.server.model.L1Object;
 import l1j.server.server.model.L1World;
+import l1j.server.server.model.Instance.L1BoardInstance;
 import l1j.server.server.model.Instance.L1PcInstance;
 import l1j.server.server.model.identity.L1ItemId;
+import l1j.server.server.serverpackets.S_ServerMessage;
 import l1j.server.server.templates.L1BoardTopic;
 
 // Referenced classes of package l1j.server.server.clientpackets:
@@ -47,8 +49,14 @@ public class C_BoardWrite extends ClientBasePacket {
 		}
 
 		L1PcInstance pc = client.getActiveChar();
+		if ((pc == null) || !(tg instanceof L1BoardInstance) || (title == null) || (content == null)) {
+			return;
+		}
+		if (!pc.getInventory().consumeItem(L1ItemId.ADENA, 300)) { // 先扣款
+			pc.sendPackets(new S_ServerMessage(189)); // \f1金幣不足。
+			return;
+		}
 		L1BoardTopic.create(pc.getName(), title, content);
-		pc.getInventory().consumeItem(L1ItemId.ADENA, 300);
 	}
 
 	@Override

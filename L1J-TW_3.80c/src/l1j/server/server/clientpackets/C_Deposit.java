@@ -51,7 +51,8 @@ public class C_Deposit extends ClientBasePacket {
 					L1Castle l1castle = CastleTable.getInstance().getCastleTable(castle_id);
 					synchronized (l1castle) {
 						int money = l1castle.getPublicMoney();
-						if (player.getInventory().consumeItem(L1ItemId.ADENA, j)) {
+						if ((long) money + j <= 2000000000L
+								&& player.getInventory().consumeItem(L1ItemId.ADENA, j)) {
 							money += j;
 							l1castle.setPublicMoney(money);
 							CastleTable.getInstance().updateCastle(l1castle);

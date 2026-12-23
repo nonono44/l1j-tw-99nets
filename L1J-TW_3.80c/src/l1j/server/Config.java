@@ -100,6 +100,10 @@ public final class Config {
 
 	public static int TELNET_SERVER_PORT;
 
+	public static String TELNET_BIND_ADDRESS;
+
+	public static String TELNET_PASSWORD;
+
 	public static int PC_RECOGNIZE_RANGE;
 
 	public static boolean CHARACTER_CONFIG_IN_SERVER_SIDE;
@@ -483,6 +487,8 @@ public final class Config {
 			NPCAI_IMPLTYPE = Integer.parseInt(serverSettings.getProperty("NpcAIImplType", "1"));
 			TELNET_SERVER = Boolean.parseBoolean(serverSettings.getProperty("TelnetServer", "false"));
 			TELNET_SERVER_PORT = Integer.parseInt(serverSettings.getProperty("TelnetServerPort", "23"));
+			TELNET_BIND_ADDRESS = serverSettings.getProperty("TelnetBindAddress", "127.0.0.1").trim();
+			TELNET_PASSWORD = serverSettings.getProperty("TelnetPassword", "").trim();
 			PC_RECOGNIZE_RANGE = Integer.parseInt(serverSettings.getProperty("PcRecognizeRange", "20"));
 			CHARACTER_CONFIG_IN_SERVER_SIDE = Boolean.parseBoolean(serverSettings.getProperty("CharacterConfigInServerSide", "true"));
 			ALLOW_2PC = Boolean.parseBoolean(serverSettings.getProperty("Allow2PC", "true"));

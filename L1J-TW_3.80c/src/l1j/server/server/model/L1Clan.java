@@ -41,6 +41,21 @@ public class L1Clan {
 	/** 君主 */
 	public static final int CLAN_RANK_PRINCE = 10;
 
+	/** 一般盟員(未授予階級)以外, 才可以領取血盟倉庫 */
+	public static boolean canUseClanWarehouse(int rank) {
+		return (rank >= CLAN_RANK_LEAGUE_PUBLIC) && (rank <= CLAN_RANK_PRINCE) && (rank != CLAN_RANK_PUBLIC);
+	}
+
+	/** 君主、聯盟王、聯盟副王 */
+	public static boolean isLeaderRank(int rank) {
+		return (rank == CLAN_RANK_PRINCE) || (rank == CLAN_RANK_LEAGUE_PRINCE) || (rank == CLAN_RANK_LEAGUE_VICEPRINCE);
+	}
+
+	/** 可以招收盟員的階級: 君主級與守護騎士 */
+	public static boolean canRecruit(int rank) {
+		return isLeaderRank(rank) || (rank == CLAN_RANK_GUARDIAN) || (rank == CLAN_RANK_LEAGUE_GUARDIAN);
+	}
+
 	private static final Logger _log = Logger.getLogger(L1Clan.class.getName());
 
 	private int _clanId;

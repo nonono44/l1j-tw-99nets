@@ -17,6 +17,7 @@ package l1j.server.server.clientpackets;
 import l1j.server.server.ClientThread;
 import l1j.server.server.datatables.PetItemTable;
 import l1j.server.server.datatables.PetTypeTable;
+import l1j.server.server.model.L1Object;
 import l1j.server.server.model.L1World;
 import l1j.server.server.model.Instance.L1ItemInstance;
 import l1j.server.server.model.Instance.L1PcInstance;
@@ -56,8 +57,12 @@ public class C_UsePetItem extends ClientBasePacket {
 		int petId = readD();
 		int listNo = readC();
 
-		L1PetInstance pet = (L1PetInstance) L1World.getInstance().findObject(petId);
-		if (pet == null)  {
+		L1Object object = L1World.getInstance().findObject(petId);
+		if (!(object instanceof L1PetInstance))  {
+			return;
+		}
+		L1PetInstance pet = (L1PetInstance) object;
+		if ((pet.getMaster() != pc) || (listNo >= pet.getInventory().getSize())) { // 只能操作自己的寵物
 			return;
 		}
 		L1ItemInstance item = pet.getInventory().getItems().get(listNo);

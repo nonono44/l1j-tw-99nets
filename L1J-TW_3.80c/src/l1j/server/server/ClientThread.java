@@ -70,7 +70,7 @@ public class ClientThread implements Runnable, PacketOutput {
 
 	private String _hostname;
 
-	private Socket _csocket;
+	private volatile Socket _csocket;
 
 	private int _loginStatus = 0;
 	
@@ -358,19 +358,36 @@ public class ClientThread implements Runnable, PacketOutput {
 
 	private int _kick = 0;
 
+	private static final int KICK_TIMEOUT = 3000;
+
 	public void kick() {
-		try {
-			Account.online(getAccount(), false);
-			sendPacket(new S_Disconnect());
-			_kick = 1;
-			StreamUtil.close(_out, _in);
-			if (_csocket != null) {
-				_csocket.close();
-				_csocket = null;
+		_kick = 1;
+		// 對方不接收資料時送出封包會卡住, 時間到就強制關閉
+		GeneralThreadPool.getInstance().schedule(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					close();
+				} catch (IOException e) {
+				}
 			}
+		}, KICK_TIMEOUT);
+		try {
+			if (getAccount() != null) { // 登入前的連線沒有帳號
+				Account.online(getAccount(), false);
+			}
+			sendPacket(new S_Disconnect());
 		}
 		catch (Throwable ex) {
-			
+			_log.log(Level.WARNING, ex.getLocalizedMessage(), ex);
+		}
+		finally { // 無論如何都要關閉連線
+			try {
+				close();
+			}
+			catch (IOException ex) {
+				_log.log(Level.WARNING, ex.getLocalizedMessage(), ex);
+			}
 		}
 	}
 
@@ -450,9 +467,14 @@ public class ClientThread implements Runnable, PacketOutput {
 
 				if (_activeChar == null // 選角色之前
 						|| _activeChar != null && !_activeChar.isPrivateShop()) { // 正在個人商店
-					kick();
+					// 所有連線共用同一個 Timer, 不可在這裡等待
+					GeneralThreadPool.getInstance().execute(new Runnable() {
+						@Override
+						public void run() {
+							kick();
+						}
+					});
 					_log.warning("一定時間沒有收到封包回應，所以強制切斷 (" + _hostname + ") 的連線。");
-					Account.online(getAccount(), false);
 					cancel();
 					return;
 				}
@@ -486,9 +508,10 @@ public class ClientThread implements Runnable, PacketOutput {
 	}
 
 	public void close() throws IOException {
-		if (_csocket != null) {
-			_csocket.close();
+		Socket socket = _csocket;
+		if (socket != null) {
 			_csocket = null;
+			socket.close();
 		}
 	}
 

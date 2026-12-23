@@ -14,9 +14,11 @@
  */
 package l1j.server.server.clientpackets;
 
+import l1j.server.Config;
 import l1j.server.server.ClientThread;
 import l1j.server.server.datatables.ClanMembersTable;
 import l1j.server.server.datatables.ClanRecommendTable;
+import l1j.server.server.datatables.ClanTable;
 import l1j.server.server.model.L1Clan;
 import l1j.server.server.model.L1World;
 import l1j.server.server.model.Instance.L1PcInstance;
@@ -44,6 +46,12 @@ public class C_PledgeRecommendation extends ClientBasePacket {
 		
 		int data = readC();
 		
+		// 登錄、取消登錄推薦血盟, 只有君主級可以使用
+		if((data == 0 || data == 1) && (pc.getClanid() == 0 || !L1Clan.isLeaderRank(pc.getClanRank()))){
+			pc.sendPackets(new S_ServerMessage(518)); // 血盟君主才可使用此命令。
+			return;
+		}
+		
 		if(data == 0){ // 登陸推薦血盟
 			/** 血盟類型 戰鬥/打怪/友好*/
 			int clanType = readC(); 
@@ -67,15 +75,48 @@ public class C_PledgeRecommendation extends ClientBasePacket {
 			}
 		} else if(data == 5){ // 申請加入
 			int clan_id = readD();
+			if(pc.getClanid() != 0 || ClanTable.getInstance().getTemplate(clan_id) == null
+					|| ClanRecommendTable.getInstance().isApplyForTheClan(clan_id, pc.getName())){
+				return;
+			}
 			ClanRecommendTable.getInstance().addRecommendApply(clan_id, pc.getName());
 			pc.sendPackets(new S_PledgeRecommendation(data, clan_id, 0));
 		} else if(data == 6){ // 審核已登記資料
 			int index = readD();
 			int type = readC();
 			
+			String applyName = ClanRecommendTable.getInstance().getApplyPlayerName(index);
+			if(applyName == null){ // 沒有這筆申請
+				return;
+			}
+			// 只能審核自己血盟的申請; 申請人可以刪除自己的申請
+			boolean isRecruiter = pc.getClanid() != 0 && L1Clan.canRecruit(pc.getClanRank())
+					&& ClanRecommendTable.getInstance().getApplyClanId(index) == pc.getClanid();
+			boolean isApplicant = type == 3 && applyName.equalsIgnoreCase(pc.getName());
+			if(!isRecruiter && !isApplicant){
+				pc.sendPackets(new S_ServerMessage(518)); // 血盟君主才可使用此命令。
+				return;
+			}
+			
             if(type == 1){ // 接受玩家加入
             	L1Clan clan = pc.getClan();
-            	L1PcInstance joinPc = L1World.getInstance().getPlayer(ClanRecommendTable.getInstance().getApplyPlayerName(index));
+            	L1PcInstance joinPc = L1World.getInstance().getPlayer(applyName);
+            	if(clan == null){
+            		return;
+            	}
+            	if(joinPc == null){ // 申請人不在線上
+            		pc.sendPackets(new S_ServerMessage(73, applyName));
+            		return;
+            	}
+            	if(joinPc.getClanid() != 0){ // 申請後已經加入其他血盟
+            		ClanRecommendTable.getInstance().removeRecommendApply(index);
+            		pc.sendPackets(new S_ServerMessage(89));
+            		return;
+            	}
+            	if(Config.MAX_CLAN_MEMBER > 0 && clan.getAllMembers().length >= Config.MAX_CLAN_MEMBER){
+            		pc.sendPackets(new S_ServerMessage(188, pc.getName()));
+            		return;
+            	}
             	for (L1PcInstance clanMembers : clan.getOnlineClanMember()) {
 					clanMembers.sendPackets(new S_ServerMessage(94,joinPc.getName())); // \f1你接受%0當你的血盟成員。
 				}
@@ -96,6 +137,7 @@ public class C_PledgeRecommendation extends ClientBasePacket {
             		joinPc.sendPackets(new S_PacketBox(S_PacketBox.MSG_RANK_CHANGED, L1Clan.CLAN_RANK_PUBLIC, joinPc.getName())); // 你的階級變更為
             	}
             	joinPc.save(); // 儲存加入的玩家資料
+            	ClanRecommendTable.getInstance().removeRecommendApply(index);
 				joinPc.sendPackets(new S_ServerMessage(95, clan.getClanName())); // \f1加入%0血盟。
 				joinPc.sendPackets(new S_ClanName(joinPc, true));
 				joinPc.sendPackets(new S_CharReset(joinPc.getId(), clan.getClanId()));

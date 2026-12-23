@@ -60,6 +60,10 @@ public class L1ShopSellOrderList {
 			throw new IllegalArgumentException();
 		}
 
+		if (count <= 0) {
+			throw new IllegalArgumentException();
+		}
+
 		_list.add(new L1ShopSellOrder(assessedItem, count));
 	}
 

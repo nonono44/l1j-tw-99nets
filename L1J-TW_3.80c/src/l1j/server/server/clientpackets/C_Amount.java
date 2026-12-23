@@ -28,8 +28,11 @@ import l1j.server.server.datatables.InnKeyTable;
 import l1j.server.server.datatables.InnTable;
 import l1j.server.server.datatables.ItemTable;
 import l1j.server.server.datatables.NpcActionTable;
+import l1j.server.server.model.L1Clan;
 import l1j.server.server.model.L1Inventory;
+import l1j.server.server.model.L1Object;
 import l1j.server.server.model.L1World;
+import l1j.server.server.model.Instance.L1AuctionBoardInstance;
 import l1j.server.server.model.Instance.L1ItemInstance;
 import l1j.server.server.model.Instance.L1NpcInstance;
 import l1j.server.server.model.Instance.L1PcInstance;
@@ -53,6 +56,19 @@ public class C_Amount extends ClientBasePacket {
 
 	private static final String C_AMOUNT = "[C] C_Amount";
 
+	private static final int MAX_DISTANCE = 10;
+
+	/** S_SellHouse、S_ApplyAuction 送給客戶端的價格範圍 */
+	private static final int MIN_HOUSE_PRICE = 100000;
+
+	private static final int MAX_HOUSE_PRICE = 2000000000;
+
+	/** S_HowManyKey 送給客戶端的鑰匙數量上限 */
+	private static final int MAX_INN_KEY = 8;
+
+	/** 避免同時出價 */
+	private static final Object _auctionLock = new Object();
+
 	public C_Amount(byte[] decrypt, ClientThread client) throws Exception {
 		super(decrypt);
 		
@@ -67,8 +83,13 @@ public class C_Amount extends ClientBasePacket {
 		String s = readS();
 
 		
-		L1NpcInstance npc = (L1NpcInstance) L1World.getInstance().findObject(objectId);
-		if (npc == null) {
+		L1Object object = L1World.getInstance().findObject(objectId);
+		if (!(object instanceof L1NpcInstance)) {
+			return;
+		}
+		L1NpcInstance npc = (L1NpcInstance) object;
+		if ((npc.getMapId() != pc.getMapId()) || (Math.abs(pc.getX() - npc.getX()) > MAX_DISTANCE)
+				|| (Math.abs(pc.getY() - npc.getY()) > MAX_DISTANCE) || (amount <= 0)) {
 			return;
 		}
 
@@ -83,73 +104,12 @@ public class C_Amount extends ClientBasePacket {
 			s2 = "";
 		}
 		if (s1.equalsIgnoreCase("agapply")) { // 如果你在拍賣競標
-			String pcName = pc.getName();
-			AuctionBoardTable boardTable = new AuctionBoardTable();
-			for (L1AuctionBoard board : boardTable.getAuctionBoardTableList()) {
-				if (pcName.equalsIgnoreCase(board.getBidder())) {
-					pc.sendPackets(new S_ServerMessage(523)); // すでに他の家の競売に参加しています。
-					return;
-				}
-			}
-			int houseId = Integer.valueOf(s2);
-			L1AuctionBoard board = boardTable.getAuctionBoardTable(houseId);
-			if (board != null) {
-				int nowPrice = board.getPrice();
-				int nowBidderId = board.getBidderId();
-				if (pc.getInventory().consumeItem(L1ItemId.ADENA, amount)) {
-					// 更新拍賣公告
-					board.setPrice(amount);
-					board.setBidder(pcName);
-					board.setBidderId(pc.getId());
-					boardTable.updateAuctionBoard(board);
-					if (nowBidderId != 0) {
-						// 將金幣退還給投標者
-						L1PcInstance bidPc = (L1PcInstance) L1World.getInstance().findObject(nowBidderId);
-						if (bidPc != null) { // 玩家在線上
-							bidPc.getInventory().storeItem(L1ItemId.ADENA,
-									nowPrice);
-							// あなたが提示された金額よりももっと高い金額を提示した方が現れたため、残念ながら入札に失敗しました。%n
-							// あなたが競売に預けた%0アデナをお返しします。%nありがとうございました。%n%n
-							bidPc.sendPackets(new S_ServerMessage(525, String
-									.valueOf(nowPrice)));
-						} else { // 玩家離線中
-							L1ItemInstance item = ItemTable.getInstance().createItem(L1ItemId.ADENA);
-							item.setCount(nowPrice);
-							CharactersItemStorage storage = CharactersItemStorage.create();
-							storage.storeItem(nowBidderId, item);
-						}
-					}
-				} else {
-					pc.sendPackets(new S_ServerMessage(189)); // \f1アデナが不足しています。
-				}
+			synchronized (_auctionLock) {
+				applyAuction(pc, npc, s2, amount);
 			}
 		} else if (s1.equalsIgnoreCase("agsell")) { // 出售盟屋
-			int houseId = Integer.valueOf(s2);
-			AuctionBoardTable boardTable = new AuctionBoardTable();
-			L1AuctionBoard board = new L1AuctionBoard();
-			if (board != null) {
-				// 新增拍賣公告到拍賣板
-				board.setHouseId(houseId);
-				L1House house = HouseTable.getInstance().getHouseTable(houseId);
-				board.setHouseName(house.getHouseName());
-				board.setHouseArea(house.getHouseArea());
-				TimeZone tz = TimeZone.getTimeZone(Config.TIME_ZONE);
-				Calendar cal = Calendar.getInstance(tz);
-				cal.add(Calendar.DATE, 5); // 5天後
-				cal.set(Calendar.MINUTE, 0);
-				cal.set(Calendar.SECOND, 0);
-				board.setDeadline(cal);
-				board.setPrice(amount);
-				board.setLocation(house.getLocation());
-				board.setOldOwner(pc.getName());
-				board.setOldOwnerId(pc.getId());
-				board.setBidder("");
-				board.setBidderId(0);
-				boardTable.insertAuctionBoard(board);
-
-				house.setOnSale(true); // 設定盟屋為拍賣中
-				house.setPurchaseBasement(true); // 地下アジト未購入に設定
-				HouseTable.getInstance().updateHouse(house); // 更新到資料庫中
+			synchronized (_auctionLock) {
+				sellHouse(pc, npc, s2, amount);
 			}
 		} else {
 			// 旅館NPC
@@ -157,6 +117,9 @@ public class C_Amount extends ClientBasePacket {
 			if (npcId == 70070 || npcId == 70019 || npcId == 70075 || npcId == 70012
 			 || npcId == 70031 || npcId == 70084 || npcId == 70065 || npcId == 70054 || npcId == 70096) {
 
+				if (amount > MAX_INN_KEY) {
+					return;
+				}
 				if (pc.getInventory().checkItem(L1ItemId.ADENA, (300 * amount))) { // 所需金幣 = 鑰匙價格(300) * 鑰匙數量(amount)
 					L1Inn inn = InnTable.getInstance().getTemplate(npcId, pc.getInnRoomNumber());
 					if (inn != null) {
@@ -173,7 +136,7 @@ public class C_Amount extends ClientBasePacket {
 						Timestamp ts = new Timestamp(System.currentTimeMillis() + (60 * 60 * 4 * 1000));
 						// 登入旅館資料
 						L1ItemInstance item = ItemTable.getInstance().createItem(40312); // 旅館鑰匙
-						if (item != null) {
+						if ((item != null) && pc.getInventory().consumeItem(L1ItemId.ADENA, (300 * amount))) { // 扣除金幣
 							item.setKeyId(item.getId()); // 鑰匙編號
 							item.setInnNpcId(npcId); // 旅館NPC
 							item.setHall(pc.checkRoomOrHall()); // 判斷租房間 or 會議室
@@ -186,8 +149,6 @@ public class C_Amount extends ClientBasePacket {
 							inn.setDueTime(ts); // 租用時間
 							// DB更新
 							InnTable.getInstance().updateInn(inn);
-
-							pc.getInventory().consumeItem(L1ItemId.ADENA, (300 * amount)); // 扣除金幣
 
 							// 給予鑰匙並登入鑰匙資料
 							L1Inventory inventory;
@@ -229,6 +190,104 @@ public class C_Amount extends ClientBasePacket {
 					return;
 				}
 			}
+		}
+	}
+
+	/** 參加拍賣(條件與 C_NPCAction 的 apply 相同) */
+	private void applyAuction(L1PcInstance pc, L1NpcInstance npc, String houseNumber, int amount) throws Exception {
+		L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
+		if (!(npc instanceof L1AuctionBoardInstance) || (clan == null) || !pc.isCrown()
+				|| (pc.getId() != clan.getLeaderId()) || (pc.getLevel() < 15) || (clan.getHouseId() != 0)) {
+			return;
+		}
+		String pcName = pc.getName();
+		AuctionBoardTable boardTable = new AuctionBoardTable();
+		for (L1AuctionBoard board : boardTable.getAuctionBoardTableList()) {
+			if (pcName.equalsIgnoreCase(board.getBidder())) {
+				pc.sendPackets(new S_ServerMessage(523)); // すでに他の家の競売に参加しています。
+				return;
+			}
+		}
+		int houseId = Integer.parseInt(houseNumber);
+		L1AuctionBoard board = boardTable.getAuctionBoardTable(houseId);
+		if (board != null) {
+			int nowPrice = board.getPrice();
+			int nowBidderId = board.getBidderId();
+			// 沒有人出價時不可低於底價, 有人出價時必須高於目前價格
+			if ((amount > MAX_HOUSE_PRICE) || (amount < nowPrice)
+					|| ((nowBidderId != 0) && (amount == nowPrice))) {
+				return;
+			}
+			if (pc.getInventory().consumeItem(L1ItemId.ADENA, amount)) {
+				// 更新拍賣公告
+				board.setPrice(amount);
+				board.setBidder(pcName);
+				board.setBidderId(pc.getId());
+				boardTable.updateAuctionBoard(board);
+				if (nowBidderId != 0) {
+					// 將金幣退還給投標者
+					L1PcInstance bidPc = (L1PcInstance) L1World.getInstance().findObject(nowBidderId);
+					if (bidPc != null) { // 玩家在線上
+						bidPc.getInventory().storeItem(L1ItemId.ADENA,
+								nowPrice);
+						// あなたが提示された金額よりももっと高い金額を提示した方が現れたため、残念ながら入札に失敗しました。%n
+						// あなたが競売に預けた%0アデナをお返しします。%nありがとうございました。%n%n
+						bidPc.sendPackets(new S_ServerMessage(525, String
+								.valueOf(nowPrice)));
+					} else { // 玩家離線中
+						L1ItemInstance item = ItemTable.getInstance().createItem(L1ItemId.ADENA);
+						item.setCount(nowPrice);
+						CharactersItemStorage storage = CharactersItemStorage.create();
+						storage.storeItem(nowBidderId, item);
+					}
+				}
+			} else {
+				pc.sendPackets(new S_ServerMessage(189)); // \f1アデナが不足しています。
+			}
+		}
+	}
+
+	/** 出售盟屋(條件與 C_NPCAction 的 sellHouse 相同) */
+	private void sellHouse(L1PcInstance pc, L1NpcInstance npc, String houseNumber, int amount) {
+		L1Clan clan = L1World.getInstance().getClan(pc.getClanname());
+		if ((clan == null) || !pc.isCrown() || (pc.getId() != clan.getLeaderId()) || (clan.getHouseId() == 0)
+				|| !houseNumber.equals(String.valueOf(clan.getHouseId()))
+				|| (amount < MIN_HOUSE_PRICE) || (amount > MAX_HOUSE_PRICE)) {
+			return;
+		}
+		L1House myHouse = HouseTable.getInstance().getHouseTable(clan.getHouseId());
+		if ((myHouse == null) || myHouse.isOnSale() || (myHouse.getKeeperId() != npc.getNpcId())) {
+			return;
+		}
+		int houseId = Integer.parseInt(houseNumber);
+		AuctionBoardTable boardTable = new AuctionBoardTable();
+		if (boardTable.getAuctionBoardTable(houseId) != null) { // 已經在拍賣中
+			return;
+		}
+		L1AuctionBoard board = new L1AuctionBoard();
+		if (board != null) {
+			// 新增拍賣公告到拍賣板
+			board.setHouseId(houseId);
+			L1House house = HouseTable.getInstance().getHouseTable(houseId);
+			board.setHouseName(house.getHouseName());
+			board.setHouseArea(house.getHouseArea());
+			TimeZone tz = TimeZone.getTimeZone(Config.TIME_ZONE);
+			Calendar cal = Calendar.getInstance(tz);
+			cal.add(Calendar.DATE, 5); // 5天後
+			cal.set(Calendar.MINUTE, 0);
+			cal.set(Calendar.SECOND, 0);
+			board.setDeadline(cal);
+			board.setPrice(amount);
+			board.setLocation(house.getLocation());
+			board.setOldOwner(pc.getName());
+			board.setOldOwnerId(pc.getId());
+			board.setBidder("");
+			board.setBidderId(0);
+			boardTable.insertAuctionBoard(board);
+
+			house.setOnSale(true); // 設定盟屋為拍賣中
+			house.setPurchaseBasement(true); // 地下アジト未購入に設定
+			HouseTable.getInstance().updateHouse(house); // 更新到資料庫中
 		}
 	}
 

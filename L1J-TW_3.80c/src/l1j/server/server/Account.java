@@ -14,9 +14,7 @@
  */
 package l1j.server.server;
 
-import java.io.UnsupportedEncodingException;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -24,8 +22,6 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import sun.misc.BASE64Encoder;
 
 import l1j.server.L1DatabaseFactory;
 import l1j.server.server.utils.SQLUtil;
@@ -73,29 +69,27 @@ public class Account {
 	/** 紀錄用 */
 	private static Logger _log = Logger.getLogger(Account.class.getName());
 
+	private void updatePassword(final String passwordHash) {
+		Connection con = null;
+		PreparedStatement pstm = null;
+		try {
+			con = L1DatabaseFactory.getInstance().getConnection();
+			pstm = con.prepareStatement("UPDATE accounts SET password=? WHERE login=?");
+			pstm.setString(1, passwordHash);
+			pstm.setString(2, _name);
+			pstm.execute();
+		} catch (SQLException e) {
+			_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
+		} finally {
+			SQLUtil.close(pstm);
+			SQLUtil.close(con);
+		}
+	}
+
 	/**
 	 * 建構式
 	 */
 	private Account() {
-	}
-
-	/**
-	 * 將明文密碼加密
-	 * 
-	 * @param rawPassword
-	 *            明文密碼
-	 * @return String
-	 * @throws NoSuchAlgorithmException
-	 *             密碼使用不存在的演算法加密
-	 * @throws UnsupportedEncodingException
-	 *             文字編碼不支援
-	 */
-	private static String encodePassword(final String rawPassword)
-			throws NoSuchAlgorithmException, UnsupportedEncodingException {
-		byte[] buf = rawPassword.getBytes("UTF-8");
-		buf = MessageDigest.getInstance("SHA").digest(buf);
-
-		return new BASE64Encoder().encode(buf);
 	}
 
 	/**
@@ -118,7 +112,7 @@ public class Account {
 		try {
 			Account account = new Account();
 			account._name = name;
-			account._password = encodePassword(rawPassword);
+			account._password = PasswordHash.create(rawPassword);
 			account._ip = ip;
 			account._host = host;
 			account._banned = false;
@@ -143,9 +137,7 @@ public class Account {
 			return account;
 		} catch (SQLException e) {
 			_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
-		} catch (NoSuchAlgorithmException e) {
-			_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
-		} catch (UnsupportedEncodingException e) {
+		} catch (GeneralSecurityException e) {
 			_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
 		} finally {
 			SQLUtil.close(pstm);
@@ -387,8 +379,11 @@ public class Account {
 			return false;
 		}
 		try {
-			_isValid = _password.equals(encodePassword(rawPassword));
+			_isValid = PasswordHash.verify(rawPassword, _password);
 			if (_isValid) {
+				if (PasswordHash.isLegacy(_password)) { // 舊格式的密碼, 轉換成新格式
+					updatePassword(PasswordHash.create(rawPassword));
+				}
 				_password = null; // 認證成功後就將記憶體中的密碼清除
 			}
 			return _isValid;

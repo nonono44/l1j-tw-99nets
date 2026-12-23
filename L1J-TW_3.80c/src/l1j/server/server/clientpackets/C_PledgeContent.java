@@ -21,6 +21,7 @@ import l1j.server.server.model.L1Clan;
 import l1j.server.server.model.Instance.L1PcInstance;
 import l1j.server.server.serverpackets.S_PacketBox;
 import l1j.server.server.serverpackets.S_Pledge;
+import l1j.server.server.serverpackets.S_ServerMessage;
 
 //Referenced classes of package l1j.server.server.clientpackets:
 //ClientBasePacket
@@ -43,6 +44,10 @@ public class C_PledgeContent extends ClientBasePacket {
 		
 		if(data == 15){ // 寫入血盟公告
 			// 讀取公告字串封包
+			if (!L1Clan.isLeaderRank(pc.getClanRank())) {
+				pc.sendPackets(new S_ServerMessage(518)); // 血盟君主才可使用此命令。
+				return;
+			}
 			String announce = readS();
 			/* 取出L1Clan物件 */
 			L1Clan clan = ClanTable.getInstance().getTemplate(pc.getClanid());

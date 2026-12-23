@@ -94,6 +94,11 @@ public class C_MoveChar extends ClientBasePacket {
 			locy = pc.getY();
 		}
 
+		if ((heading < 0) || (heading >= HEADING_TABLE_X.length)) { // 不正常的方向
+			pc.getMap().setPassable(pc.getLocation(), false);
+			return;
+		}
+
 		locx += HEADING_TABLE_X[heading];
 		locy += HEADING_TABLE_Y[heading];
 

@@ -19,6 +19,7 @@ import java.util.logging.Logger;
 import l1j.server.Config;
 import l1j.server.server.Account;
 import l1j.server.server.AccountAlreadyLoginException;
+import l1j.server.server.AttemptLimiter;
 import l1j.server.server.ClientThread;
 import l1j.server.server.GameServerFullException;
 import l1j.server.server.LoginController;
@@ -47,6 +48,24 @@ public class C_AuthLogin extends ClientBasePacket {
 			String ip = client.getIp();
 			String host = client.getHostname();
 
+			if (client.getActiveChar() != null) { // 遊戲中不可重新登入
+				return;
+			}
+			if (client.getAccount() != null) { // 同一條連線改用其他帳號, 先登出原本的帳號
+				LoginController.getInstance().logout(client);
+				Account.online(client.getAccount(), false);
+				client.setAccount(null);
+			}
+
+			// 連續輸入錯誤密碼時, 暫時不再受理該來源登入此帳號
+			AttemptLimiter limiter = AttemptLimiter.getInstance();
+			String limiterKey = "login:" + ip + ":" + accountName;
+			if (limiter.isBlocked(limiterKey)) {
+				_log.warning("密碼錯誤次數過多。account=" + accountName + " ip=" + ip);
+				client.sendPacket(new S_LoginResult(S_LoginResult.REASON_USER_OR_PASS_WRONG));
+				return;
+			}
+
 			_log.finest("Request AuthLogin from user : " + accountName);
 			if (!Config.ALLOW_2PC) {
 				for (ClientThread tempClient : LoginController.getInstance().getAllAccounts()) {
@@ -67,9 +86,11 @@ public class C_AuthLogin extends ClientBasePacket {
 				}
 			}
 			if (account == null || !account.validatePassword(password)) {
+				limiter.fail(limiterKey);
 				client.sendPacket(new S_LoginResult(S_LoginResult.REASON_USER_OR_PASS_WRONG));
 				return;
 			}
+			limiter.succeed(limiterKey);
 			if (account.isOnlined()) {
 				client.sendPacket(new S_LoginResult(S_LoginResult.REASON_ACCOUNT_ALREADY_EXISTS));//原碼 REASON_ACCOUNT_IN_USE
 				return;

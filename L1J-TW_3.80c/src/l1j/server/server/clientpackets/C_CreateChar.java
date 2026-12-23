@@ -109,26 +109,8 @@ public class C_CreateChar extends ClientBasePacket {
 		pc.addBaseCha((byte) readC());
 		pc.addBaseInt((byte) readC());
 
-		boolean isStatusError = false;
-		int originalStr = ORIGINAL_STR[pc.getType()];
-		int originalDex = ORIGINAL_DEX[pc.getType()];
-		int originalCon = ORIGINAL_CON[pc.getType()];
-		int originalWis = ORIGINAL_WIS[pc.getType()];
-		int originalCha = ORIGINAL_CHA[pc.getType()];
-		int originalInt = ORIGINAL_INT[pc.getType()];
-		int originalAmount = ORIGINAL_AMOUNT[pc.getType()];
-
-		if (((pc.getBaseStr() < originalStr) || (pc.getBaseDex() < originalDex) || (pc.getBaseCon() < originalCon) || (pc.getBaseWis() < originalWis)
-				|| (pc.getBaseCha() < originalCha) || (pc.getBaseInt() < originalInt))
-				|| ((pc.getBaseStr() > originalStr + originalAmount) || (pc.getBaseDex() > originalDex + originalAmount)
-						|| (pc.getBaseCon() > originalCon + originalAmount) || (pc.getBaseWis() > originalWis + originalAmount)
-						|| (pc.getBaseCha() > originalCha + originalAmount) || (pc.getBaseInt() > originalInt + originalAmount))) {
-			isStatusError = true;
-		}
-
-		int statusAmount = pc.getDex() + pc.getCha() + pc.getCon() + pc.getInt() + pc.getStr() + pc.getWis();
-
-		if ((statusAmount != 75) || isStatusError) {
+		if (!isValidInitialStatus(pc.getType(), pc.getBaseStr(), pc.getBaseDex(), pc.getBaseCon(),
+				pc.getBaseWis(), pc.getBaseCha(), pc.getBaseInt())) {
 			_log.finest("Character have wrong value");
 			S_CharCreateStatus s_charcreatestatus3 = new S_CharCreateStatus(S_CharCreateStatus.REASON_WRONG_AMOUNT);
 			client.sendPacket(s_charcreatestatus3);
@@ -140,6 +122,24 @@ public class C_CreateChar extends ClientBasePacket {
 		S_CharCreateStatus s_charcreatestatus2 = new S_CharCreateStatus(S_CharCreateStatus.REASON_OK);
 		client.sendPacket(s_charcreatestatus2);
 		initNewChar(client, pc);
+	}
+
+	/**
+	 * 檢查初始能力值是否符合該職業的範圍, 且總和為 75 (創造角色與能力重置共用)
+	 */
+	static boolean isValidInitialStatus(int type, int str, int dex, int con, int wis, int cha, int intel) {
+		if ((type < 0) || (type >= ORIGINAL_AMOUNT.length)) {
+			return false;
+		}
+		int amount = ORIGINAL_AMOUNT[type];
+		return isInRange(str, ORIGINAL_STR[type], amount) && isInRange(dex, ORIGINAL_DEX[type], amount)
+				&& isInRange(con, ORIGINAL_CON[type], amount) && isInRange(wis, ORIGINAL_WIS[type], amount)
+				&& isInRange(cha, ORIGINAL_CHA[type], amount) && isInRange(intel, ORIGINAL_INT[type], amount)
+				&& (str + dex + con + wis + cha + intel == 75);
+	}
+
+	private static boolean isInRange(int value, int original, int amount) {
+		return (value >= original) && (value <= original + amount);
 	}
 
 	private static final int[] MALE_LIST = new int[]{ 0, 61, 138, 734, 2786, 6658, 6671 };

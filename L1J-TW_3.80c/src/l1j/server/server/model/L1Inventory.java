@@ -91,9 +91,9 @@ public class L1Inventory extends L1Object {
 			return SIZE_OVER;
 		}
 
-		int weight = getWeight() + item.getItem().getWeight() * count / 1000
-				+ 1;
-		if ((weight < 0) || ((item.getItem().getWeight() * count / 1000) < 0)) {
+		long itemWeight = (long) item.getItem().getWeight() * count / 1000;
+		long weight = getWeight() + itemWeight + 1;
+		if ((weight < 0) || (weight > Integer.MAX_VALUE)) {
 			return WEIGHT_OVER;
 		}
 		if (weight > (MAX_WEIGHT * Config.RATE_WEIGHT_LIMIT_PET)) { // その他の重量確認（主にサモンとペット）
@@ -102,7 +102,7 @@ public class L1Inventory extends L1Object {
 
 		L1ItemInstance itemExist = findItemId(item.getItemId());
 		if ((itemExist != null)
-				&& ((itemExist.getCount() + count) > MAX_AMOUNT)) {
+				&& (((long) itemExist.getCount() + count) > MAX_AMOUNT)) {
 			return AMOUNT_OVER;
 		}
 
@@ -285,7 +285,7 @@ public class L1Inventory extends L1Object {
 	 *            - 削除する個数
 	 * @return 実際に削除された場合はtrueを返す。
 	 */
-	public boolean consumeItem(int itemid, int count) {
+	public synchronized boolean consumeItem(int itemid, int count) {
 		if (count <= 0) {
 			return false;
 		}
@@ -331,8 +331,12 @@ public class L1Inventory extends L1Object {
 		return removeItem(item, item.getCount());
 	}
 
-	public int removeItem(L1ItemInstance item, int count) {
+	// 與 tradeItem 共用同一把鎖, 避免同一道具被不同執行緒重複處理(複製道具)
+	public synchronized int removeItem(L1ItemInstance item, int count) {
 		if (item == null) {
+			return 0;
+		}
+		if (!_items.contains(item)) { // 道具已經不在這個背包內
 			return 0;
 		}
 		if ((item.getCount() <= 0) || (count <= 0)) {
@@ -379,13 +383,25 @@ public class L1Inventory extends L1Object {
 	}
 
 	// 引数のインベントリにアイテムを移譲
-	public synchronized L1ItemInstance tradeItem(int objectId, int count,L1Inventory inventory) {
+	public L1ItemInstance tradeItem(int objectId, int count,L1Inventory inventory) {
 		L1ItemInstance item = getItem(objectId);
 		return tradeItem(item, count, inventory);
 	}
 
-	public synchronized L1ItemInstance tradeItem(L1ItemInstance item,int count, L1Inventory inventory) {
+	public L1ItemInstance tradeItem(L1ItemInstance item,int count, L1Inventory inventory) {
+		// 取出與存入分別上鎖, 不同時持有兩個背包的鎖, 避免互相交易時死結
+		L1ItemInstance carryItem = takeItem(item, count);
+		if (carryItem == null) {
+			return null;
+		}
+		return inventory.storeTradeItem(carryItem);
+	}
+
+	private synchronized L1ItemInstance takeItem(L1ItemInstance item, int count) {
 		if (item == null) {
+			return null;
+		}
+		if (!_items.contains(item)) { // 道具已經不在這個背包內
 			return null;
 		}
 		if ((item.getCount() <= 0) || (count <= 0)) {
@@ -421,7 +437,7 @@ public class L1Inventory extends L1Object {
 				carryItem.setDueTime(item.getDueTime()); // 租用時間
 			}
 		}
-		return inventory.storeTradeItem(carryItem);
+		return carryItem;
 	}
 
 	/*

@@ -44,7 +44,7 @@ public class C_TaxRate extends ClientBasePacket {
 		
 		if (i == player.getId()) {
 			L1Clan clan = L1World.getInstance().getClan(player.getClanname());
-			if (clan != null) {
+			if (clan != null && player.getId() == clan.getLeaderId()) { // 只有盟主可以調整稅率
 				int castle_id = clan.getCastleId();
 				if (castle_id != 0) { // 有城堡
 					L1Castle l1castle = CastleTable.getInstance().getCastleTable(castle_id);

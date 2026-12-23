@@ -38,7 +38,7 @@ public class MailTable {
 
 	private static MailTable _instance;
 
-	private static List<L1Mail> _allMail = Lists.newList();
+	private static List<L1Mail> _allMail = Lists.newConcurrentList();
 
 	public static MailTable getInstance() {
 		if (_instance == null) {
@@ -163,7 +163,7 @@ public class MailTable {
 		// subjectとcontentの区切り(0x00 0x00)位置を見つける
 		int spacePosition1 = 0;
 		int spacePosition2 = 0;
-		for (int i = 0; i < text.length; i += 2) {
+		for (int i = 0; i + 1 < text.length; i += 2) {
 			if ((text[i] == 0) && (text[i + 1] == 0)) {
 				if (spacePosition1 == 0) {
 					spacePosition1 = i;
@@ -183,8 +183,10 @@ public class MailTable {
 		}
 		byte[] subject = new byte[subjectLength];
 		byte[] content = new byte[contentLength];
-		System.arraycopy(text, 0, subject, 0, subjectLength);
-		System.arraycopy(text, subjectLength, content, 0, contentLength);
+		System.arraycopy(text, 0, subject, 0, Math.min(subjectLength, text.length));
+		if (subjectLength < text.length) {
+			System.arraycopy(text, subjectLength, content, 0, Math.min(contentLength, text.length - subjectLength));
+		}
 
 		Connection con = null;
 		PreparedStatement pstm2 = null;

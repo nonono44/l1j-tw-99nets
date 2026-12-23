@@ -61,6 +61,11 @@ public class C_CharReset extends ClientBasePacket {
 			return;
 		}
 		
+		if (!pc.isInCharReset()) { // 沒有透過 NPC 進入重置狀態
+			_log.warning("不正常的能力重置要求: char=" + pc.getName());
+			return;
+		}
+
 		int stage = readC();
 
 		if (stage == 0x01) { // 0x01:キャラクター初期化
@@ -70,6 +75,10 @@ public class C_CharReset extends ClientBasePacket {
 			int dex = readC();
 			int con = readC();
 			int cha = readC();
+			if (!C_CreateChar.isValidInitialStatus(pc.getType(), str, dex, con, wis, cha, intel)) {
+				_log.warning("不正常的初始能力值: char=" + pc.getName());
+				return;
+			}
 			int hp = CalcInitHpMp.calcInitHp(pc);
 			int mp = CalcInitHpMp.calcInitMp(pc);
 			pc.sendPackets(new S_OwnCharStatus2(pc, 0));
@@ -82,9 +91,22 @@ public class C_CharReset extends ClientBasePacket {
 			initCharStatus(pc, hp, mp, str, intel, wis, dex, con, cha);
 			CharacterTable.getInstance();
 			CharacterTable.saveCharStatus(pc);
+			pc.setTempLevel(1);
+			pc.setCharResetInitialized(true);
+		}
+		else if (!pc.isCharResetInitialized()) { // 還沒配置初始點數
+			return;
 		}
 		else if (stage == 0x02) { // 0x02:ステータス再分配
 			int type2 = readC();
+			if (type2 <= 0x06) {
+				if (pc.getTempLevel() >= pc.getTempMaxLevel()) { // 已經升到最高等級
+					return;
+				}
+				if ((type2 != 0x00) && !canAddStatus(pc)) {
+					return;
+				}
+			}
 			if (type2 == 0x00) { // 0x00:Lv1UP
 				setLevelUp(pc, 1);
 			}
@@ -119,7 +141,11 @@ public class C_CharReset extends ClientBasePacket {
 				setLevelUp(pc, 1);
 			}
 			else if (type2 == 0x08) {
-				switch (readC()) {
+				int status = readC();
+				if ((status >= 1) && (status <= 6) && !canAddStatus(pc)) {
+					return;
+				}
+				switch (status) {
 					case 1:
 						pc.addBaseStr((byte) 1);
 						break;
@@ -147,14 +173,37 @@ public class C_CharReset extends ClientBasePacket {
 			}
 		}
 		else if (stage == 0x03) {
-			pc.addBaseStr((byte) (readC() - pc.getBaseStr()));
-			pc.addBaseInt((byte) (readC() - pc.getBaseInt()));
-			pc.addBaseWis((byte) (readC() - pc.getBaseWis()));
-			pc.addBaseDex((byte) (readC() - pc.getBaseDex()));
-			pc.addBaseCon((byte) (readC() - pc.getBaseCon()));
-			pc.addBaseCha((byte) (readC() - pc.getBaseCha()));
+			int str = readC();
+			int intel = readC();
+			int wis = readC();
+			int dex = readC();
+			int con = readC();
+			int cha = readC();
+			// 只能增加, 且總和不可超過 初始 + 升級 + 萬能藥 的點數
+			if ((str < pc.getBaseStr()) || (intel < pc.getBaseInt()) || (wis < pc.getBaseWis())
+					|| (dex < pc.getBaseDex()) || (con < pc.getBaseCon()) || (cha < pc.getBaseCha())
+					|| (str + intel + wis + dex + con + cha > getMaxStatus(pc) + pc.getElixirStats())) {
+				_log.warning("不正常的萬能藥點數: char=" + pc.getName());
+				return;
+			}
+			pc.addBaseStr((byte) (str - pc.getBaseStr()));
+			pc.addBaseInt((byte) (intel - pc.getBaseInt()));
+			pc.addBaseWis((byte) (wis - pc.getBaseWis()));
+			pc.addBaseDex((byte) (dex - pc.getBaseDex()));
+			pc.addBaseCon((byte) (con - pc.getBaseCon()));
+			pc.addBaseCha((byte) (cha - pc.getBaseCha()));
 			saveNewCharStatus(pc);
 		}
+	}
+
+	/** 初始點數 75, 51 級起每級 1 點(不含萬能藥) */
+	private static int getMaxStatus(L1PcInstance pc) {
+		return 75 + Math.max(0, pc.getTempMaxLevel() - 50);
+	}
+
+	private static boolean canAddStatus(L1PcInstance pc) {
+		int total = pc.getBaseStr() + pc.getBaseInt() + pc.getBaseWis() + pc.getBaseDex() + pc.getBaseCon() + pc.getBaseCha();
+		return total < getMaxStatus(pc);
 	}
 
 	private void saveNewCharStatus(L1PcInstance pc) {

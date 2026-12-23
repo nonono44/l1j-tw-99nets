@@ -28,6 +28,8 @@ public class C_EnterPortal extends ClientBasePacket {
 
 	private static final String C_ENTER_PORTAL = "[C] C_EnterPortal";
 
+	private static final int MAX_DISTANCE = 5;
+
 	public C_EnterPortal(byte abyte0[], ClientThread client) throws Exception {
 		super(abyte0);
 		
@@ -40,6 +42,10 @@ public class C_EnterPortal extends ClientBasePacket {
 		int locy = readH();
 		
 		if (pc.isTeleport()) { // 傳送中
+			return;
+		}
+		// 距離傳送點太遠視為無效要求
+		if ((Math.abs(pc.getX() - locx) > MAX_DISTANCE) || (Math.abs(pc.getY() - locy) > MAX_DISTANCE)) {
 			return;
 		}
 		// 取得傳送的點

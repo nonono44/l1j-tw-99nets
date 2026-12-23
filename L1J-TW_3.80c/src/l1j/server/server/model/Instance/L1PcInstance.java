@@ -4661,6 +4661,29 @@ public class L1PcInstance extends L1Character {
 
 	public void setInCharReset(boolean flag) {
 		_isInCharReset = flag;
+		_isCharResetInitialized = false;
+	}
+
+	private boolean _isCharResetInitialized = false;
+
+	/** 重置中, 是否已經配置完初始點數 */
+	public boolean isCharResetInitialized() {
+		return _isCharResetInitialized;
+	}
+
+	public void setCharResetInitialized(boolean flag) {
+		_isCharResetInitialized = flag;
+	}
+
+	private boolean _isWarehouseUnlocked = false;
+
+	/** 是否已經輸入正確的倉庫密碼(領取一次後失效) */
+	public boolean isWarehouseUnlocked() {
+		return _isWarehouseUnlocked;
+	}
+
+	public void setWarehouseUnlocked(boolean flag) {
+		_isWarehouseUnlocked = flag;
 	}
 
 	private int _tempLevel = 1;

@@ -180,6 +180,33 @@ public class ClanRecommendTable {
 	}
 	
 	/**
+	 * 取得申請的血盟ID
+	 * @param index_id 申請ID
+	 * @return 沒有這筆申請時為 0
+	 */
+	public int getApplyClanId(int index_id){
+		Connection con = null;
+		PreparedStatement pstm = null;
+		ResultSet rs = null;
+		try {
+			con = L1DatabaseFactory.getInstance().getConnection();
+			pstm = con.prepareStatement("SELECT clan_id FROM clan_recommend_apply WHERE id=?");
+			pstm.setInt(1, index_id);
+			rs = pstm.executeQuery();
+			if(rs.next()){
+				return rs.getInt("clan_id");
+			}
+		} catch (SQLException e) {
+			_log.log(Level.SEVERE, e.getLocalizedMessage(), e);
+		} finally {
+			SQLUtil.close(rs);
+			SQLUtil.close(pstm);
+			SQLUtil.close(con);
+		}
+		return 0;
+	}
+	
+	/**
 	 * 該血盟是否登錄
 	 * @param clan_id
 	 * @return

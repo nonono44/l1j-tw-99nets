@@ -49,6 +49,12 @@ public class L1Trade {
     *          物品數量
     */
 	public void TradeAddItem(L1PcInstance player, int itemid, int itemcount) {
+		synchronized (L1Trade.class) {
+			tradeAddItem(player, itemid, itemcount);
+		}
+	}
+
+	private void tradeAddItem(L1PcInstance player, int itemid, int itemcount) {
 		//未在交易狀態中
 		if (player.getTradeID() == 0) {
 			return;
@@ -99,6 +105,13 @@ public class L1Trade {
     * @param player
     */
 	public void TradeOK(L1PcInstance player) {
+		// 雙方同時按下確定時, 只能處理一次
+		synchronized (L1Trade.class) {
+			tradeOK(player);
+		}
+	}
+
+	private void tradeOK(L1PcInstance player) {
 		//未在交易狀態中
 	    if (player.getTradeID() == 0) {
 	    	return;
@@ -155,6 +168,12 @@ public class L1Trade {
     * @param player
     */
 	public void TradeCancel(L1PcInstance player) {
+		synchronized (L1Trade.class) {
+			tradeCancel(player);
+		}
+	}
+
+	private void tradeCancel(L1PcInstance player) {
 		//未在交易狀態中
 		if (player.getTradeID() == 0) {
 			return;

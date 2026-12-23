@@ -44,31 +44,29 @@ public class L1TaxCalculator {
 	}
 
 	public int calcTotalTaxPrice(int price) {
-		int taxCastle = price * _taxRatesCastle;
-		int taxTown = price * _taxRatesTown;
-		int taxWar = price * WAR_TAX_RATES;
-		return (taxCastle + taxTown + taxWar) / 100;
+		long taxRates = _taxRatesCastle + _taxRatesTown + WAR_TAX_RATES;
+		return (int) (price * taxRates / 100);
 	}
 
 	// XXX 個別に計算する為、丸め誤差が出る。
 	public int calcCastleTaxPrice(int price) {
-		return (price * _taxRatesCastle) / 100 - calcNationalTaxPrice(price);
+		return (int) ((long) price * _taxRatesCastle / 100) - calcNationalTaxPrice(price);
 	}
 
 	public int calcNationalTaxPrice(int price) {
-		return (price * _taxRatesCastle) / 100 / (100 / NATIONAL_TAX_RATES);
+		return (int) ((long) price * _taxRatesCastle / 100 / (100 / NATIONAL_TAX_RATES));
 	}
 
 	public int calcTownTaxPrice(int price) {
-		return (price * _taxRatesTown) / 100;
+		return (int) ((long) price * _taxRatesTown / 100);
 	}
 
 	public int calcWarTaxPrice(int price) {
-		return (price * _taxRatesWar) / 100;
+		return (int) ((long) price * _taxRatesWar / 100);
 	}
 
 	public int calcDiadTaxPrice(int price) {
-		return (price * _taxRatesWar) / 100 / (100 / DIAD_TAX_RATES);
+		return (int) ((long) price * _taxRatesWar / 100 / (100 / DIAD_TAX_RATES));
 	}
 
 	/**
@@ -78,7 +76,7 @@ public class L1TaxCalculator {
 	 *            課税前の価格
 	 * @return 課税後の価格
 	 */
-	public int layTax(int price) {
-		return price + calcTotalTaxPrice(price);
+	public long layTax(int price) {
+		return (long) price + calcTotalTaxPrice(price);
 	}
 }

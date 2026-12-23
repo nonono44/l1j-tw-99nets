@@ -17,6 +17,7 @@ package l1j.server.server.model.npc.action;
 import java.util.List;
 
 import l1j.server.server.datatables.ItemTable;
+import l1j.server.server.model.L1Inventory;
 import l1j.server.server.model.L1Object;
 import l1j.server.server.model.L1ObjectAmount;
 import l1j.server.server.model.L1PcInventory;
@@ -74,8 +75,22 @@ public class L1NpcMakeItemAction extends L1NpcXmlAction {
 		_actionOnFail = elem == null ? null : new L1NpcListedAction(elem);
 	}
 
+	private static boolean isAmountInRange(List<L1ObjectAmount<Integer>> list, int amount) {
+		for (L1ObjectAmount<Integer> e : list) {
+			if ((long) e.getAmount() * amount > L1Inventory.MAX_AMOUNT) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private boolean makeItems(L1PcInstance pc, String npcName, int amount) {
 		if (amount <= 0) {
+			return false;
+		}
+
+		// 材料與成品的總數超過上限時不製作, 避免溢位後變成不需要材料
+		if (!isAmountInRange(_materials, amount) || !isAmountInRange(_items, amount)) {
 			return false;
 		}
 
@@ -94,7 +109,7 @@ public class L1NpcMakeItemAction extends L1NpcXmlAction {
 
 		// 容量と重量の計算
 		int countToCreate = 0; // アイテムの個数（纏まる物は1個）
-		int weight = 0;
+		long weight = 0;
 
 		for (L1ObjectAmount<Integer> makingItem : _items) {
 			L1Item temp = ItemTable.getInstance().getTemplate(makingItem.getObject());
@@ -106,7 +121,11 @@ public class L1NpcMakeItemAction extends L1NpcXmlAction {
 			else {
 				countToCreate += makingItem.getAmount() * amount;
 			}
-			weight += temp.getWeight() * (makingItem.getAmount() * amount) / 1000;
+			weight += (long) temp.getWeight() * (makingItem.getAmount() * amount) / 1000;
+			if (temp.isStackable()
+					&& ((long) pc.getInventory().countItems(makingItem.getObject()) + makingItem.getAmount() * amount > L1Inventory.MAX_AMOUNT)) {
+				return false;
+			}
 		}
 		// 容量確認
 		if (pc.getInventory().getSize() + countToCreate > 180) {
@@ -121,7 +140,9 @@ public class L1NpcMakeItemAction extends L1NpcXmlAction {
 
 		for (L1ObjectAmount<Integer> material : _materials) {
 			// 材料消費
-			pc.getInventory().consumeItem(material.getObject(), material.getAmount() * amount);
+			if (!pc.getInventory().consumeItem(material.getObject(), material.getAmount() * amount)) {
+				return false;
+			}
 		}
 
 		for (L1ObjectAmount<Integer> makingItem : _items) {
